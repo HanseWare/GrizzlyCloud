@@ -1,0 +1,72 @@
+import { test, expect } from '@playwright/test'
+
+import { tone } from './tone'
+test('real upload, preview, NFC assignment and live updates on desktop and mobile', async ({
+  page,
+}, info) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.goto('/')
+  await expect(page.getByText('Server verbunden')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: info.outputPath('desktop.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Audio hochladen' }).click()
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'Test melody.wav', mimeType: 'audio/wav', buffer: tone() })
+  await page.getByRole('dialog').getByRole('button', { name: 'Tag zuordnen' }).click()
+  const modal = page.getByRole('dialog')
+  await modal.getByLabel('UID', { exact: true }).fill('F0A10203AB000011')
+  await expect(modal.getByText('rUID 110000ab0302a1f0')).toBeVisible()
+  await modal.getByLabel('Name').fill('Orbit')
+  await modal.getByText('Speichern').click()
+  await expect(page.locator('.tag-row')).toContainText('Orbit')
+  await expect(page.locator('.tag-row')).toContainText('Test melody')
+  await page.getByRole('button', { name: /Vorschau abspielen/ }).click()
+  await expect
+    .poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime))
+    .toBeGreaterThan(0)
+  await page.locator('.player button.play').click()
+  await page.locator('.player button.icon').click()
+  const res = await page.request.put('/api/tags/110000ab0302a1f0', { data: { name: 'Moon' } })
+  expect(res.ok()).toBe(true)
+  await expect(page.locator('.tag-row')).toContainText('Moon')
+  await expect(page.getByText('Tag gespeichert')).not.toBeVisible()
+  await expect(page.getByText(/Deine Zuordnung ist bereit/)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('active.png'), fullPage: true })
+  await page.locator('.tag-row').scrollIntoViewIfNeeded()
+  await page.locator('.media-card').dragTo(page.locator('.tag-row'), { steps: 8 })
+  await expect(modal.getByLabel('Name')).toHaveValue('Moon')
+  await modal.getByRole('button', { name: 'Schließen' }).click()
+  await page.getByRole('button', { name: 'Verbindung einrichten' }).click()
+  await expect(modal.getByRole('listitem')).toHaveCount(3)
+  await modal.getByRole('button', { name: 'Schließen' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: info.outputPath('mobile.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Switch to English' }).click()
+  await page.getByRole('button', { name: 'Light' }).click()
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await page.evaluate(() => Promise.all(document.getAnimations().map((anim) => anim.finished)))
+  await page.screenshot({ path: info.outputPath('light.png'), fullPage: true })
+  for (const name of ['Media library', 'NFC tags', 'Boxes', 'Activity', 'Overview']) {
+    await page.locator('nav').getByRole('link', { name }).click()
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(390)
+  }
+  await page.locator('nav').getByRole('link', { name: 'NFC tags' }).click()
+  const twin = await page.request.put('/api/tags/110000abffffffff', { data: { name: 'Sibling' } })
+  expect(twin.ok()).toBe(true)
+  await expect(page.getByText('Check UID', { exact: true })).toHaveCount(2)
+  await expect(page.locator('.tag-row')).toHaveCount(2)
+  await page.goto('/#/backup')
+  await page.getByText('Check library', { exact: true }).click()
+  await page
+    .getByRole('link', { name: /Possible duplicate UID/ })
+    .first()
+    .click()
+  await expect(page.locator('.tag-row')).toHaveCount(1)
+  await expect(page.getByText('Check UID', { exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})

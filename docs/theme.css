@@ -1,0 +1,29 @@
+:root {
+  --md-text-font: system-ui, sans-serif;
+  --md-code-font: ui-monospace, monospace;
+  --md-primary-fg-color: #081b34;
+  --md-primary-bg-color: #f3fcff;
+}
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #071426;
+  --md-default-fg-color: #ebf4ff;
+  --md-default-fg-color--light: #b8cce1;
+  --md-code-bg-color: #0e233c;
+  --md-typeset-a-color: #55e5fc;
+  --md-accent-fg-color: #ff83cc;
+}
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #00618a;
+  --md-accent-fg-color: #ac1466;
+}
+.md-header { box-shadow: none }
+.md-tabs { border-bottom: 2px solid; border-image: linear-gradient(90deg, #18dff8, #5697ff, #fe3aaa) 1 }
+.md-typeset h1 { font-weight: 720; letter-spacing: -.04em; color: var(--md-default-fg-color) }
+.md-typeset h2 { font-weight: 620; letter-spacing: -.025em }
+.md-typeset .md-button { border-radius: .55rem; margin-bottom: .3rem; padding: .56em 1em }
+.md-typeset .md-button--primary { background-color: #59e4fa; color: #051729; border-color: #59e4fa }
+.md-typeset .grid.cards > ul > li { border-radius: .7rem; padding: 1.15rem }
+.md-typeset .grid.cards > ul > li:hover { border-color: var(--md-typeset-a-color) }
+.md-typeset .grid.cards > ul > li > p:first-child { font-size: .94rem }
+.md-typeset .grid.cards hr { margin: .64rem 0 }
+.md-typeset table:not([class]) { font-size: .7rem }

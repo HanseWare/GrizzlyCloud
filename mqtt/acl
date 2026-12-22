@@ -1,0 +1,13 @@
+user grizzlycloud
+topic write grizzlycloud/availability
+topic write grizzlycloud/events
+topic write grizzlycloud/boxes/+/state
+topic write homeassistant/binary_sensor/+/+/config
+topic write homeassistant/sensor/+/+/config
+topic read homeassistant/status
+
+user homeassistant
+topic read grizzlycloud/#
+topic read homeassistant/binary_sensor/+/+/config
+topic read homeassistant/sensor/+/+/config
+topic write homeassistant/status

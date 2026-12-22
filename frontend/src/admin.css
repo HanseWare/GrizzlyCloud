@@ -1,0 +1,131 @@
+@media (min-width: 901px) {
+  .shell > aside {
+    padding: 22px 14px 12px;
+    overflow: hidden;
+  }
+  .shell > aside > nav {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+    margin-top: 12px;
+    padding-right: 4px;
+  }
+  .shell > aside .nav-label {
+    margin: 18px 12px 8px;
+    letter-spacing: 0.13em;
+    font-size: 0.68rem;
+  }
+  .shell > aside .nav-link {
+    padding: 9px 12px;
+    gap: 11px;
+    font-size: 0.87rem;
+    margin: 1px 0;
+  }
+  .shell > aside .nav-link svg {
+    width: 17px;
+    height: 17px;
+  }
+  .shell > aside footer {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .shell > aside .live {
+    margin: 0;
+    padding: 7px 12px;
+    font-size: 0.77rem;
+  }
+  .shell > aside .tools {
+    padding: 4px 0 0;
+    margin-top: 6px;
+  }
+  .shell > aside .tools button {
+    padding: 6px 10px;
+  }
+}
+@media (min-width: 901px) {
+  .shell > aside .quick-link {
+    display: none;
+  }
+}
+.bc-stack {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.bc-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 16px;
+}
+.bc-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.bc-line:last-child {
+  border-bottom: 0;
+}
+.bc-line svg {
+  color: var(--accent);
+}
+.bc-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.bc-fields > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.bc-stack :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--text);
+  min-width: 0;
+  max-width: 100%;
+}
+.bc-stack input[type='checkbox'] {
+  accent-color: var(--accent);
+  height: 18px;
+  width: 18px;
+}
+.bc-stack h2 {
+  margin-bottom: 10px;
+}
+.bc-stack p + p {
+  margin-top: 8px;
+}
+.bc-stack .panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bc-stack code {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.bc-stack .accent:hover {
+  text-decoration: underline;
+}
+.bc-stack label {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.bc-stack .bc-error {
+  color: var(--danger);
+}
+:root[data-reduce='yes'] *,
+:root[data-reduce='yes'] *::before,
+:root[data-reduce='yes'] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}

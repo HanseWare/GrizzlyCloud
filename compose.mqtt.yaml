@@ -1,0 +1,40 @@
+# Add to compose.yaml explicitly. Credentials must be supplied by the operator.
+services:
+  grizzlycloud:
+    volumes:
+      - type: bind
+        source: ${GRIZZLYCLOUD_MQTT_DIR:-./secrets/mqtt}/ca.crt
+        target: /library/mqtt-ca/broker.crt
+        read_only: true
+        bind:
+          create_host_path: false
+  mqtt:
+    profiles: [mqtt]
+    image: eclipse-mosquitto:2
+    user: "1883:1883"
+    entrypoint: ["/usr/sbin/mosquitto"]
+    command: ["-c", "/mosquitto/config/mosquitto.conf"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    ports:
+      - target: 8883
+        published: "${GRIZZLYCLOUD_MQTT_PORT:-8883}"
+        host_ip: "127.0.0.1"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./mqtt
+        target: /mosquitto/config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GRIZZLYCLOUD_MQTT_DIR:-./secrets/mqtt}
+        target: /run/broker
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /mosquitto/data:rw,noexec,nosuid,nodev,size=8m
+      - /mosquitto/log:rw,noexec,nosuid,nodev,size=8m

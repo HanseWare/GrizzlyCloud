@@ -1,0 +1,50 @@
+[project]
+name = "grizzlycloud"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+description = "Local audio and NFC library for connected speakers"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.116,<1",
+  "uvicorn>=0.58,<0.59",
+  "python-multipart>=0.0.20",
+  "sqlalchemy>=2.0,<2.1",
+  "aiosqlite>=0.21",
+  "alembic>=1.15",
+  "pydantic>=2.11,<3",
+  "protobuf>=6,<8",
+  "cryptography>=45",
+  "imageio-ffmpeg>=0.6",
+  "h11>=0.16",
+  "pillow>=11",
+  "tinytag>=2.1,<3",
+  "aiohttp>=3.12,<4",
+  "httpx>=0.28,<1",
+  "paho-mqtt>=2.1,<3",
+  "argon2-cffi>=25.1,<26",
+]
+[dependency-groups]
+dev = [
+    "ruff>=0.11",
+    "mypy>=1.15",
+    "pytest>=8",
+    "pytest-asyncio>=1",
+    "types-protobuf>=7.37.0.20261218",
+    "dnspython>=2.9.2",
+]
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+[tool.hatch.build.targets.wheel]
+packages = ["backend/grizzlycloud"]
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests", "backend/tests"]
+pythonpath = ["backend", "."]
+[tool.ruff]
+line-length = 100
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+mypy_path = "backend"

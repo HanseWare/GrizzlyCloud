@@ -1,0 +1,83 @@
+site_name: GrizzlyCloud
+site_url: https://hanseware.github.io/GrizzlyCloud/
+site_description: Run a local audio library for connected speakers and NFC figures.
+repo_url: https://github.com/HanseWare/GrizzlyCloud
+repo_name: HanseWare/GrizzlyCloud
+edit_uri: ""
+theme:
+  name: material
+  font: false
+  logo: bear.svg
+  favicon: bear.svg
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: cyan
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+    - scheme: default
+      primary: custom
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+extra_css:
+  - theme.css
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+plugins:
+  - search
+nav:
+  - Start:
+      - Overview: index.md
+      - Docker quickstart: getting-started.md
+      - Everyday tasks: workflows.md
+      - Certificates and setup: certificates.md
+  - Library:
+      - Audio and radio: media.md
+      - Encoding: encoding.md
+      - Playlists: playlists.md
+      - Figures: catalog.md
+      - Catalog updates: catalog-automation.md
+      - Speaker models: box-models.md
+      - System sounds: soundpacks.md
+      - Library checks: validation.md
+  - Administration:
+      - Operations: operations.md
+      - Settings: settings.md
+      - Access: admin-access.md
+      - Admin HTTPS: admin-https.md
+      - Event log: logging.md
+      - Notifications: notifications.md
+      - Offline snapshots: snapshot.md
+      - Extensions: plugins.md
+      - Version checks: version-checks.md
+  - Connections:
+      - Speaker protocol: protocol.md
+      - Cloud routing: cloud.md
+      - MQTT and Home Assistant: mqtt.md
+      - Firmware handling: firmware.md
+      - V3 API: v3.md
+      - TB2 broker: box-mqtt.md
+  - Development:
+      - Roadmap: roadmap.md
+      - Architecture: architecture.md
+      - Verification: verification.md
+      - Playback checks: hardware-lab.md
+      - Acceptance criteria: acceptance.md
+      - API comparison: parity.md
+      - UI and settings: ui-crosswalk.md

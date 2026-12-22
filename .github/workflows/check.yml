@@ -1,0 +1,86 @@
+name: Check GrizzlyCloud
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish a reviewed version tag to GHCR
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Python checks and local MQTT
+        run: |
+          python -m pip install uv==0.11.19
+          uv sync --frozen
+          uv run --frozen ruff check backend tests lab
+          uv run --frozen ruff format --check backend tests lab
+          uv run --frozen mypy backend tests lab
+          uv run --frozen python -m lab.parity --gaps
+          id=$(docker run --rm -d -p 127.0.0.1::1883 eclipse-mosquitto:2@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4 sh -c 'printf "listener 1883\nallow_anonymous true\n" >/tmp/test.conf && exec mosquitto -c /tmp/test.conf')
+          trap 'docker stop "$id"' EXIT
+          port=$(docker port "$id" 1883/tcp | cut -d: -f2)
+          GRIZZLYCLOUD_TEST_MQTT_PORT="$port" uv run --frozen pytest -q
+      - name: Browser acceptance
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run e2e
+      - name: Verify the runtime image
+        run: |
+          docker compose config --quiet
+          export GRIZZLYCLOUD_PORT=18789
+          docker compose --project-name smoke build
+          trap 'docker compose --project-name smoke down -v' EXIT
+          docker compose --project-name smoke up --no-build -d --wait --wait-timeout 120
+          curl --fail --silent --show-error http://127.0.0.1:18789/api/auth/status | python -c 'import json, sys; assert json.load(sys.stdin) == {"enabled": False, "user": None}'
+          curl --fail --silent --show-error http://127.0.0.1:18789/api/state -o /dev/null
+          docker tag "$(docker compose --project-name smoke images -q grizzlycloud)" grizzlycloud:test
+          docker run --rm --network none --entrypoint /app/.venv/bin/python grizzlycloud:test -c 'import grizzlycloud.api, imageio_ffmpeg as ff; print(ff.get_ffmpeg_version())'
+
+  publish:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && vars.BINARY_RELEASE_READY == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - name: Publish reviewed release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --sbom=true --provenance=true \
+            --tag "$image:$GITHUB_REF_NAME" --tag "$image:sha-$GITHUB_SHA" --push .

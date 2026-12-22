@@ -1,0 +1,20 @@
+import { test, expect } from '@playwright/test'
+
+test('first-run CA is created once and only its public DER is downloadable', async ({ page }) => {
+  await page.goto('/#/certificates')
+  await page.getByText('Eigene Geräte-CA', { exact: true }).click()
+  const setup = page.locator('details.setup')
+  const create = setup.getByRole('button', { name: 'Geräte-CA erzeugen' })
+  await expect(create).toBeDisabled()
+  await setup.getByRole('checkbox').check()
+  await create.click()
+  await expect(setup.locator('code')).toHaveText(/^[0-9a-f]{64}$/, { timeout: 20000 })
+  const fingerprint = await setup.locator('code').textContent()
+  const download = page.waitForEvent('download')
+  await setup.getByRole('link').click()
+  expect((await download).suggestedFilename()).toBe('ca.der')
+  await page.reload()
+  await page.getByText('Eigene Geräte-CA', { exact: true }).click()
+  await expect(create).toHaveCount(0)
+  await expect(setup.locator('code')).toHaveText(fingerprint!)
+})
