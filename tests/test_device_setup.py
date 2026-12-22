@@ -127,9 +127,9 @@ async def test_failed_change_keeps_the_working_port(tmp_path: Path) -> None:
         assert state["listening"] and state["port"] == port
         assert (await _clock(port, ca, cert, key)).startswith(b"HTTP/1.1 200")
     # A port taken at startup is reported. The administration stays available.
-    with socket.socket() as other:
-        other.bind((HOST, port))
-        other.listen()
+    # The preceding connection can leave the port in TIME_WAIT on POSIX.
+    # create_server allows that rebind while still excluding a second listener.
+    with socket.create_server((HOST, port)):
         async with running(data) as (_, api):
             state = (await api.get(URL)).json()
             assert not state["listening"] and state["error"] in {"port_in_use", "port_denied"}
