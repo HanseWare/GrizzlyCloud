@@ -46,11 +46,13 @@ module graph cannot identify every embedded work.
 
 The following versions are pinned by `uv.lock`. The table groups the runtime
 packages by declared license. Recheck platform-specific contents for each
-release. With Python 3.13 and uv, run `uv sync --frozen --no-dev` in a fresh
-checkout. Inspect the installed distributions with the following command.
+release. In a fresh checkout with Python 3.13 and uv, inspect the package
+metadata using the same source-only selection for the ImageIO wrapper as the
+container build.
 
 ```sh
-uv run --frozen --no-dev python - <<'PY'
+uv sync --frozen --no-dev --no-binary-package imageio-ffmpeg
+uv run --no-sync python - <<'PY'
 from importlib.metadata import distributions
 
 for dist in sorted(distributions(), key=lambda d: d.name.lower()):
@@ -77,6 +79,57 @@ PY
 | EPL-2.0 OR BSD-3-Clause | paho-mqtt 2.2.0 |
 | MPL-2.0 | certifi 2026.11.20 |
 
+## Container audio converter
+
+The Linux AMD64 and ARM64 images include a standalone converter at
+`/usr/local/bin/ffmpeg`. GrizzlyCloud runs it as a subprocess. The Python
+wrapper uses `IMAGEIO_FFMPEG_EXE` to select this file. Both dependency
+installation steps build the wrapper from its source distribution. The
+final image build checks for unexpected FFmpeg executables in the wrapper
+directory, verifies the converter checksum and checks its license output.
+
+| Component | Build and license | Included files |
+| --- | --- | --- |
+| [FFmpeg 9.1](https://ffmpeg.org/download.html) | LGPL-2.1-or-later, with GPL, nonfree and version 3 options disabled | `ffmpeg-9.1.tar.xz`, `FFMPEG-LGPL-2.1`, `FFMPEG-LICENSE.md`, `FFMPEG-CONFIG.h` |
+| [Opus 1.6.1](https://opus-codec.org/downloads/) | [BSD-3-Clause](https://opus-codec.org/license/), statically linked into the converter | `opus-1.6.1.tar.gz`, `OPUS-COPYING` |
+
+Each image carries these files and `build-audio.sh` under
+`/usr/share/grizzlycloud/audio-sources/`. The repository's `Dockerfile`
+pins the download checksums and specifies the toolchain. The build script
+checks the FFmpeg release signature using the included `ffmpeg-9.1.tar.xz.asc`
+and `ffmpeg-devel.asc`, and requires signer fingerprint
+`FCF986EA15E6E293A5644F10B4322F04D67658D8`. Both source archives are
+checksum-pinned. Compilation runs without network access.
+
+### Extract and verify the audio sources
+
+Set `IMAGE` to the image reference or digest for the platform under review.
+In a fresh directory, use a POSIX shell with Docker, awk and sha256sum.
+[`docker create`](https://docs.docker.com/reference/cli/docker/container/create/)
+leaves the container stopped while
+[`docker cp`](https://docs.docker.com/reference/cli/docker/container/cp/)
+copies the sources and executable. This does not start the service.
+
+```sh
+(
+  set -eu
+  cid=$(docker create "${IMAGE:?Set IMAGE to the GrizzlyCloud image reference}")
+  trap 'docker rm "$cid" >/dev/null' EXIT
+  docker cp "$cid:/usr/share/grizzlycloud/audio-sources" ./audio-sources
+  docker cp "$cid:/usr/local/bin/ffmpeg" ./audio-sources/ffmpeg
+  cd audio-sources
+  sha256sum -c SHA256SUMS
+  awk '{print $1 "  ffmpeg"}' BINARY.sha256 | sha256sum -c -
+  grep -F '#define FFMPEG_LICENSE "LGPL version 2.1 or later"' FFMPEG-CONFIG.h
+)
+```
+
+`SHA256SUMS` covers the source archives. `BINARY.sha256` records the installed
+path, so the second check substitutes the extracted filename. Compare the
+archive hashes against the matching release's `Dockerfile` for an independent
+reference. Preserve the license and attribution files with redistributed
+copies. See [FFmpeg's licensing guidance](https://ffmpeg.org/legal.html).
+
 ## Distributing builds and container images
 
 - The browser bundle includes Apache-2.0 code from class-variance-authority.
@@ -89,11 +142,10 @@ PY
   missing texts, vendored libraries, native extensions, the Python runtime,
   system packages and the base image. Archive a component inventory for each
   image digest and platform.
-- The imageio-ffmpeg wheel can contain an independent **FFmpeg executable**.
-  Inspect the actual binary on every target with `-version`, `-buildconf` and
-  `-L`. Check the external codecs and libraries as well. GPL-enabled and
-  version 3 builds have additional requirements. Do not redistribute a
-  nonfree build. See [FFmpeg legal information](https://ffmpeg.org/legal.html).
+- Development installations may use a platform-specific imageio-ffmpeg wheel
+  with a different executable. Check its `-version`, `-buildconf` and `-L`
+  output, dependencies, licenses and corresponding sources separately before
+  redistribution. The converter inventory above applies to the Docker build.
 - For each released binary, provide the corresponding source materials required
   by its license, including applicable patches, configuration and build scripts.
   Keep a durable link from each release to the matching sources and license

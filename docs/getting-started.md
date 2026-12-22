@@ -107,3 +107,5 @@ On a fresh installation expect `"enabled":false` in authentication status. Devic
 ## What remains separate
 
 Import installs the server identity only. Each speaker still needs explicit enrollment using its own public certificate. An administrator must enable access separately, and the speaker must be able to reach a dedicated device port on a controlled network. The default Compose file publishes only the local administration port. Changing `GRIZZLYCLOUD_PORT` moves that web address and does not publish a device port. For future protected setup changes, repeat the temporary account launch or configure [administrator access](admin-access.md).
+
+To use a separate speaker port and optionally retrieve original audio, follow [mixed local and original playback](cloud.md#mixed-local-and-original-playback). The overlay needs a private upstream directory. The base stack runs without it.

@@ -2,13 +2,14 @@
 
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from starlette.responses import FileResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .device_cache import available
 from .device_cloud import Relay, UpstreamError
 from .device_upstream import Upstream
 from .service import Service
@@ -91,8 +92,11 @@ class _AudioFile(FileResponse):
         audio_id: int,
         service: Service,
         ruid: str,
+        *,
+        cache_allowed: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.service = service
+        self.cache_allowed = cache_allowed
         self.cache_route = (
             service.boxes.cache.get(Path(path).name)
             if Path(path).parent == service.data_dir / "upstream-cache"
@@ -115,9 +119,15 @@ class _AudioFile(FileResponse):
             elif message["type"] == "http.response.body":
                 total += len(message.get("body", b""))
 
-        if self.cache_route:
-            async with self.cache_route.lock:
-                if not Path(self.path).is_file():
+        if self.cache_allowed is not None:
+            route = self.cache_route
+            if not route or route.box != scope["state"]["box_id"] or route.ruid != self.ruid:
+                await Response(status_code=404)(scope, receive, send)
+                return
+            async with route.lock:
+                if not await self.cache_allowed() or not available(
+                    self.service.data_dir, Path(self.path), route.lifetime
+                ):
                     await Response(status_code=404)(scope, receive, send)
                     return
                 await super().__call__(scope, receive, counted)
@@ -213,10 +223,11 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
         body = await _read(request)
         if body is None:
             return _closing(413)
-        assignments = await service.audio_ids()
         try:
             box = request.state.box_id
             marks, upstream_reply = await remote.updates(service, request, body)
+            # A local assignment can change while the upstream check is in flight.
+            assignments = await service.audio_ids()
             sync = service.boxes.prepare_sync(box, upstream_reply)
             data, count = freshness(
                 body, assignments, sync.values, marks, await service.live_tags()
@@ -232,6 +243,7 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
             return Response(status_code=404)
         if not _authorized(request):
             return Response(status_code=401)
+        await remote.protect_tag(service, request, ruid.lower())
         await service.observe(ruid.lower())
         await remote.exchange(service, request, "claim", ruid=ruid.lower())
         await service.record("tag.claimed", ruid=ruid.lower(), box=request.state.box_id)
@@ -242,6 +254,7 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
             return Response(status_code=404)
         key = ruid.lower()
         if discover:
+            await remote.protect_tag(service, request, key)
             await service.observe(key)
         media = await service.resolve(key)
         box = request.state.box_id
@@ -264,7 +277,14 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
                 if discover:
                     await service.identify(key, cached.audio_id, cached.checksum)
                 await service.record("content.requested", ruid=key, box=box)
-                return _AudioFile(str(cached.path), cached.audio_id, service, key)
+
+                async def allowed() -> bool:
+                    feature = "content_v2" if discover else "content_v1"
+                    return await remote.title(service, request, feature, key) is not None
+
+                return _AudioFile(
+                    str(cached.path), cached.audio_id, service, key, cache_allowed=allowed
+                )
         if media is None or not media.path.is_file():
             await service.record("content.missing", ruid=key, box=request.state.box_id)
             return Response(status_code=404)

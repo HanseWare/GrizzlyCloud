@@ -6,8 +6,7 @@ export const deProfile = {
     'Experimentell. Nur über eine separat eingerichtete MQTT-Verbindung zur Toniebox 2. Der CC3200-Abgleich bleibt unverändert.',
   cloud: 'Cloud',
   sync: 'Zustellung',
-  preview:
-    'Gerätezugang ausgeschaltet. Einstellungen werden gespeichert, die Weiterleitung ist derzeit inaktiv.',
+  preview: 'Gerätezugang ausgeschaltet. Du kannst die Auswahl schon speichern.',
   advanced: 'Vorgaben für den Abgleich',
   local: 'Lokale Werte bevorzugen',
   localHint:
@@ -20,10 +19,19 @@ export const deProfile = {
   invalid: 'Gib ganze Zahlen zwischen 0 und 4.294.967.295 ein.',
   offline: 'Weiterleitung nicht verfügbar',
   configure:
-    'Die Weiterleitung benötigt eine private TOML-Datei mit den für diese Box freigegebenen Funktionen. Lege den Pfad beim Serverstart fest.',
-  configHint: 'Siehe docs/cloud.md. Vertrauensdaten und Schlüssel bleiben auf dem Server.',
-  limits:
-    'Hier erscheinen nur lokal freigegebene Funktionen. Die Weiterleitung kann Box- und Tag-Daten an die Original-Cloud übermitteln.',
+    'Für diese Box fehlt eine Cloud-Regel. Lege sie in einer privaten TOML-Datei an und gib beim Serverstart den Pfad an.',
+  disabled: 'Die private TOML-Datei sperrt die Weiterleitung für diese Box.',
+  configHint: 'Schlüssel bleiben auf dem Server. Starte ihn nach Änderungen neu.',
+  guide: 'Cloud einrichten',
+  audioOnly: 'Nur Audio und Abgleich',
+  presetHint:
+    'Wählt v2-Audio und Abgleich, schaltet andere Funktionen aus und behält die Tag-Auswahl bei.',
+  tagScope: 'Tags · {manual} manuell freigegeben · {private} dauerhaft geschützt',
+  noTags: 'Keine Tags ausgewählt. Prüfe die Tag-Freigaben in der TOML-Datei.',
+  cache: 'Audio v2 · Lokal zuerst, dann Cloud mit Cache',
+  direct: 'Audio v2 · Lokal zuerst, dann direkter Cloud-Stream',
+  priority: 'Lokale Zuordnungen, NoCloud und geschützte Tags haben Vorrang.',
+  limits: 'Freigegebene Funktionen können Box- und Tag-Daten an die Cloud senden.',
   enabled: 'Weiterleitung für diese Box aktivieren',
   paused:
     'Weiterleitung aus. Beim Abschalten werden Freigaben für Firmware und Cloud-Reset zurückgenommen. Die übrige Auswahl bleibt gespeichert.',
@@ -41,9 +49,8 @@ export const deProfile = {
   ota_check: 'Firmware-Updates suchen',
   ota_delivery: 'Firmware ausliefern',
   cloud_reset: 'Cloud-Reset erlauben',
-  all_tags: 'Alle Tags weiterleiten',
-  allHint:
-    'Auch bisher unbekannte oder alternative Tags können dadurch an die Cloud gemeldet werden.',
+  all_tags: 'UID-Muster E00403 zulassen',
+  allHint: 'E00403 ist nur ein UID-Muster. Auch eigene Tags können dazu passen.',
   warning: 'Kritische Funktionen freigeben',
   warn_ota_delivery:
     'Die Box kann Firmware aus der Original-Cloud oder lokal vom Betreiber freigegebene Firmware erhalten. Eine Aktualisierung kann das Verhalten oder die Kompatibilität der Box ändern.',
@@ -73,8 +80,7 @@ export const enProfile: typeof deProfile = {
   device: 'Device',
   cloud: 'Cloud',
   sync: 'Delivery',
-  preview:
-    'The device endpoint is off. Settings will be saved but forwarding is currently inactive.',
+  preview: 'Device access is off. You can still save your choices.',
   advanced: 'Sync preferences',
   local: 'Prefer local settings',
   localHint:
@@ -86,10 +92,19 @@ export const enProfile: typeof deProfile = {
   invalid: 'Enter whole numbers between 0 and 4,294,967,295.',
   offline: 'Forwarding unavailable',
   configure:
-    'Forwarding requires a private TOML file listing allowed features for this box. Set its path when starting the server.',
-  configHint: 'See docs/cloud.md. Trust information and keys stay on the server.',
-  limits:
-    'Only locally permitted features appear here. Forwarding may send device and tag data to the original cloud.',
+    'This box has no cloud route. Add one to a private TOML file and set its path when starting the server.',
+  disabled: 'The private TOML file disables forwarding for this box.',
+  configHint: 'Keys stay on the server. Restart it after editing the file.',
+  guide: 'Set up cloud forwarding',
+  audioOnly: 'Audio and sync only',
+  presetHint:
+    'Selects v2 audio and sync, turns off other features and keeps the current tag selection.',
+  tagScope: 'Tags · {manual} manually allowed · {private} permanently protected',
+  noTags: 'No tags selected. Check the TOML allowlist.',
+  cache: 'Audio v2 · Local first, then cloud with cache',
+  direct: 'Audio v2 · Local first, then direct cloud stream',
+  priority: 'Local assignments, NoCloud and protected tags take priority.',
+  limits: 'Allowed features may send device and tag data to the cloud.',
   enabled: 'Enable forwarding for this box',
   paused:
     'Turning forwarding off revokes firmware delivery and cloud reset permissions. Other choices are retained.',
@@ -107,8 +122,8 @@ export const enProfile: typeof deProfile = {
   ota_check: 'Check for firmware',
   ota_delivery: 'Deliver firmware',
   cloud_reset: 'Allow cloud resets',
-  all_tags: 'Forward all tags',
-  allHint: 'Unknown and alternative tags can also be reported to the cloud.',
+  all_tags: 'Allow UID pattern E00403',
+  allHint: 'E00403 is only a UID prefix. Custom tags can match too.',
   warning: 'Approve sensitive features',
   warn_ota_delivery:
     'This box may receive firmware from the original cloud or local firmware approved by the operator. Updates can affect its behavior or compatibility.',

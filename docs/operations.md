@@ -47,7 +47,11 @@ Webhooks are HTTP or HTTPS POSTs with the UTF-8 event JSON body. There are no re
 
 ## Delivery
 
-The [CI workflow](https://github.com/HanseWare/GrizzlyCloud/blob/main/.github/workflows/check.yml) runs Python, MQTT, frontend, browser and container checks. Pull requests receive read-only repository access. A separate job requires a manual dispatch from a version tag such as v1.2.3 and an explicit publish flag. The job stays disabled until the repository variable `BINARY_RELEASE_READY` is set to `true` after the binary rights review. Configure review protection on the release environment and tag rules before enabling this in GitHub. Images target linux/amd64 and linux/arm64. The registry name follows the lowercase repository path. Verify image redistribution obligations before publishing. See [GitHub's container publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images).
+The [CI workflow](https://github.com/HanseWare/GrizzlyCloud/blob/main/.github/workflows/check.yml) runs Python, MQTT, frontend, browser and container checks with read-only repository access. The Linux AMD64 job starts the default stack without credentials, validates the optional speaker overlay, checks the audio source and binary hashes, converts six input formats and compiles a playlist with networking disabled.
+
+To publish a reviewed build, protect version tags and configure reviewers for the `release` environment in GitHub. Review [third-party notices](https://github.com/HanseWare/GrizzlyCloud/blob/main/THIRD_PARTY_NOTICES.md) and release the corresponding source. Create the approved tag, then manually dispatch the workflow at that tag with `publish=true`. Accepted names include `v0.1.0-preview.1` and `v1.2.3`. Ordinary pushes and tag creation never publish a package.
+
+Only the release job receives package write permission. It repeats the conversion checks on emulated ARM64 before building the two-platform image with SBOM and provenance attestations. The tags are `ghcr.io/hanseware/grizzlycloud:<version-tag>` and `ghcr.io/hanseware/grizzlycloud:sha-<full-commit>`. No floating tag is moved. Verify package visibility and test a pull from a clean host before announcing a release. The [quickstart](getting-started.md) builds from source and works independently of GHCR. See [GitHub's container publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images).
 
 
 ## Browser administration

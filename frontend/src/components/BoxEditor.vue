@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Check, CloudOff, RotateCcw, RefreshCw, ShieldAlert } from 'lucide-vue-next'
 import { useLibrary, useInterface } from '../store'
 import { api, type Diagnostics, cloudKeys, type Profile, type CloudKey } from '../api'
-import { changedPolicy, editable, needsConfirmation, validField } from '../box-policy'
+import { audioOnly, changedPolicy, editable, needsConfirmation, validField } from '../box-policy'
 import { date } from '../format'
 import Button from './ui/button/Button.vue'
 import Modal from './Modal.vue'
@@ -33,6 +33,13 @@ const latest = computed(
 )
 const delivery = computed(() => latest.value.sync)
 const limits = props.profile.cloud.limits
+const pattern = computed(() => limits.all_tags && chosen.all_tags)
+const tagFeatures = computed(
+  () =>
+    (limits.content_v2 && chosen.content_v2) ||
+    (limits.freshness && chosen.freshness) ||
+    (limits.claim && chosen.claim),
+)
 const preview = ref(false)
 onMounted(async () => {
   if (!props.profile.cloud.configured) return
@@ -226,9 +233,16 @@ async function send(mode: 'reset' | 'patch' | 'sync') {
           <template v-else-if="tab === 'cloud'">
             <div class="fields" v-if="!profile.cloud.configured || !limits.enabled">
               <h3 class="inline-actions"><CloudOff />{{ t('profile.offline') }}</h3>
-              <p>{{ t('profile.configure') }}</p>
+              <p>{{ t(profile.cloud.configured ? 'profile.disabled' : 'profile.configure') }}</p>
               <code class="config-hint">GRIZZLYCLOUD_UPSTREAM_CONFIG</code>
               <p>{{ t('profile.configHint') }}</p>
+              <a
+                class="config-hint underline"
+                href="https://hanseware.github.io/GrizzlyCloud/cloud/"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ t('profile.guide') }} ↗</a
+              >
             </div>
             <template v-else>
               <p v-if="preview" class="inline-actions"><CloudOff />{{ t('profile.preview') }}</p>
@@ -239,10 +253,42 @@ async function send(mode: 'reset' | 'patch' | 'sync') {
                 }}</label
               >
               <p v-if="!chosen.enabled">{{ t('profile.paused') }}</p>
+              <p v-else-if="!form.enabled" class="danger">{{ t('blockedHint') }}</p>
+              <div v-else-if="tagFeatures" class="advanced-settings grid gap-1" aria-live="polite">
+                <strong v-if="!pattern && latest.cloud.explicit_count === 0" class="danger">
+                  {{ t('profile.noTags') }}
+                </strong>
+                <strong v-else-if="limits.content_v2 && chosen.content_v2">
+                  {{ t(latest.cloud.stream_content ? 'profile.direct' : 'profile.cache') }}
+                </strong>
+                <p>
+                  {{
+                    t('profile.tagScope', {
+                      manual: latest.cloud.explicit_count,
+                      private: latest.cloud.private_count,
+                    })
+                  }}
+                </p>
+                <p v-if="pattern">{{ t('profile.allHint') }}</p>
+                <p>{{ t('profile.priority') }}</p>
+              </div>
+              <div class="inline-actions" v-if="limits.content_v2 && limits.freshness">
+                <Button
+                  variant="outline"
+                  type="button"
+                  aria-describedby="audio-selection-hint"
+                  @click="Object.assign(chosen, audioOnly(chosen, limits))"
+                  >{{ t('profile.audioOnly') }}</Button
+                >
+                <small class="flex-1 min-w-40" id="audio-selection-hint">{{
+                  t('profile.presetHint')
+                }}</small>
+              </div>
               <div class="cloud-grid">
                 <label
                   class="toggle"
                   v-for="key in selectable"
+                  :key="key"
                   :class="{ danger: key === 'ota_delivery' || key === 'cloud_reset' }"
                   ><input
                     type="checkbox"
@@ -251,9 +297,6 @@ async function send(mode: 'reset' | 'patch' | 'sync') {
                   />{{ t('profile.' + key) }}</label
                 >
               </div>
-              <p class="danger" v-if="chosen.all_tags && limits.all_tags">
-                {{ t('profile.allHint') }}
-              </p>
             </template>
           </template>
           <template v-else-if="delivery">

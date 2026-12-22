@@ -1,0 +1,14 @@
+# Use together with compose.yaml. The operator supplies a private, read-only directory.
+services:
+  grizzlycloud:
+    environment:
+      GRIZZLYCLOUD_UPSTREAM_CONFIG: /run/grizzlycloud/upstream.toml
+    volumes:
+      - type: bind
+        source: ${GRIZZLYCLOUD_UPSTREAM_DIR:?Set the absolute path to the private route directory}
+        target: /run/grizzlycloud
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "${GRIZZLYCLOUD_SPEAKER_IP:?Set the private LAN address for speakers}:${GRIZZLYCLOUD_SPEAKER_PORT:-443}:8443"

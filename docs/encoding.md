@@ -2,6 +2,39 @@
 
 Use **Audio encoder → Encoding settings** to configure new server jobs. Save the settings before submitting a conversion. The server stores them in its local SQLite database. A queued job keeps the options in effect when it was accepted. Existing TAFs and pass-through TAF uploads retain their original audio.
 
+## Container converter
+
+The Linux image runs FFmpeg 9.1 with libopus 1.6.1 as a separate process.
+The converter accepts local files through the `file` protocol. Network
+support is disabled at build time. The server handles radio connections
+and passes saved audio to the converter.
+
+The supported input extensions are `.wav`, `.mp3`, `.flac`, `.m4a`, `.ogg`
+and `.opus`. The codec inside the file matters. For example, the container
+supports AAC and ALAC in M4A, and Vorbis and Opus in Ogg. Output is Ogg
+Opus, which the server packages into a TAF.
+
+To inspect a particular image, set `IMAGE` to its reference or digest and run
+the converter directly without starting the server.
+
+```sh
+docker run --rm --network none --entrypoint /usr/local/bin/ffmpeg "$IMAGE" -version
+docker run --rm --network none --entrypoint /usr/local/bin/ffmpeg "$IMAGE" -buildconf
+docker run --rm --network none --entrypoint /usr/local/bin/ffmpeg "$IMAGE" -L
+```
+
+The [third-party notices](https://github.com/HanseWare/GrizzlyCloud/blob/main/THIRD_PARTY_NOTICES.md#extract-and-verify-the-audio-sources)
+explain how to extract the source archives, build script, configuration and
+licenses from the image. Development environments may use a broader FFmpeg
+build supplied by the ImageIO wheel.
+
+The [container audio test](https://github.com/HanseWare/GrizzlyCloud/blob/main/lab/container_audio.py) generates synthetic
+samples with the development converter using `--generate`. Its verification
+mode runs inside the image. It checks the converter path and checksums,
+converts PCM WAV, MP3, FLAC, AAC in M4A, Ogg Vorbis and Ogg Opus to TAF,
+then compiles the six tracks into one playlist and checks the durations.
+The test passed on Linux AMD64 and emulated Linux ARM64.
+
 ## Bitrate and chapter timing
 
 The bundled FFmpeg produces constant-bitrate stereo Opus at 48 kHz with 20 ms frames. GrizzlyCloud repackages the packets into 4 KiB Ogg blocks. The first audio page starts 512 bytes into the payload. Chapter positions use each profile's frame count and account for the encoder delay.

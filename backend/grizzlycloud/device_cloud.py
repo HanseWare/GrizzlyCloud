@@ -9,6 +9,7 @@ import tomllib
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -46,6 +47,7 @@ class _Route(BaseModel):
     enabled: bool = True
     start_disabled: bool = False
     stream_content: bool = False
+    progressive_cache: bool = False
     all_tags: bool = False
     time: bool = False
     content_v1: bool = False
@@ -80,9 +82,12 @@ class _Route(BaseModel):
                 "check_updates",
                 "start_disabled",
                 "stream_content",
+                "progressive_cache",
                 "ota_images",
             }
         )
+        if self.stream_content and self.progressive_cache:
+            raise ValueError("Choose either progressive caching or direct streaming")
         if self.ruids and "content_v2" not in self.model_fields_set:
             values["content_v2"] = True  # Legacy explicit V2 route.
         if "freshness" not in self.model_fields_set:
@@ -109,6 +114,7 @@ class Source:
     permitted: set[str]
     lifetime: int
     stream_content: bool
+    progressive_cache: bool = False
     # A null tag password can indicate an alternative tag. Never store the password.
     private: set[str] = field(default_factory=set)
     ota_images: tuple[device_firmware.Image, ...] = ()
@@ -126,6 +132,8 @@ def _context(route: _Route, base: Path) -> tuple[ssl.SSLContext, str]:
     data = cert.read_bytes()
     pem = data.lstrip().startswith(b"-----BEGIN")
     leaf = x509.load_pem_x509_certificate(data) if pem else x509.load_der_x509_certificate(data)
+    if not leaf.not_valid_before_utc <= datetime.now(UTC) <= leaf.not_valid_after_utc:
+        raise ValueError("Client certificate is not currently valid")
     identity = leaf.fingerprint(hashes.SHA256()).hex()
     if route.box != "Box-" + identity[:12]:
         raise ValueError("Upstream client certificate does not match configured box")
@@ -206,13 +214,17 @@ class Cloud:
         self.capacity = asyncio.Semaphore(2)
         self._firmware_lock = asyncio.Lock()
 
-    def configure(self, service: Service, *, preview: bool = False) -> None:
+    def configure(
+        self, service: Service, *, preview: bool = False, config_file: Path | None = None
+    ) -> None:
         """A preview validates policy only. It never opens operator credentials."""
         self.monitor = service.monitor
         sources: dict[str, Source] = {}
         defaults: dict[str, dict[str, bool]] = {}
         limits: dict[str, dict[str, bool]] = {}
-        config = os.environ.get("GRIZZLYCLOUD_UPSTREAM_CONFIG")
+        tags: dict[str, set[str]] = {}
+        streaming: dict[str, bool] = {}
+        config = config_file or os.environ.get("GRIZZLYCLOUD_UPSTREAM_CONFIG")
         if config:
             path = Path(config).resolve(strict=True)
             with path.open("rb") as source:
@@ -223,6 +235,8 @@ class Cloud:
                 if not origin.host or origin.port == 0:
                     raise ValueError("Invalid upstream origin")
                 box = route.box
+                tags.setdefault(box, set()).update(route.ruids)
+                streaming[box] = route.stream_content
                 signature = (
                     route.origin,
                     route.cert,
@@ -231,6 +245,7 @@ class Cloud:
                     route.cache_seconds,
                     route.start_disabled,
                     route.stream_content,
+                    route.progressive_cache,
                     tuple(route.ota_images or []),
                 )
                 flags = route.limits()
@@ -249,6 +264,8 @@ class Cloud:
                         set(route.ruids),
                         route.cache_seconds,
                         route.stream_content,
+                        progressive_cache=route.progressive_cache,
+                        private=service.boxes.private_tags.setdefault(box, set()),
                         ota_images=tuple(route.ota_images or []),
                     )
                 credentials[box] = signature
@@ -260,6 +277,9 @@ class Cloud:
                     "cloud_reset": False,
                 }
         self.sources = sources
+        service.boxes.cloud_scope = {
+            box: (len(values), streaming[box]) for box, values in tags.items()
+        }
         service.boxes.cloud_limits = limits
         service.boxes.cloud_defaults = defaults
         service.boxes.diagnostics.cloud_enabled = any(
@@ -285,21 +305,38 @@ class Cloud:
             return None
         return source
 
+    async def protect_tag(self, service: Service, request: Request, ruid: str) -> None:
+        """Observe an authenticated all-zero header even on a local hit or disabled route."""
+        if request.headers.get("authorization") != _ZERO:
+            return
+        box = request.state.box_id
+        identity = getattr(request.state, "device_key", "")
+        source = self.sources.get(box)
+        if (
+            re.fullmatch(r"[a-f0-9]{64}", identity)
+            and box == "Box-" + identity[:12]
+            and (source is None or identity == source.fingerprint)
+            and service.boxes.allowed(box)
+        ):
+            await service.boxes.protect_tag(box, ruid)
+
     async def title(
         self, service: Service, request: Request, feature: str, ruid: str
     ) -> Source | None:
         source = self.route(service, request, feature)
         if not source:
             return None
+        async with service._sessions() as session:
+            tag = await session.get(_Tag, ruid)
+        if self.route(service, request, feature) is not source:
+            return None
         policy = service.boxes.cloud_policy(request.state.box_id)
         if feature == "content_v1":
-            if not _SYSTEM_SLOT.fullmatch(ruid):
+            if ruid in source.private or not _SYSTEM_SLOT.fullmatch(ruid):
                 return None
         elif not source.allows(ruid, policy["all_tags"], request.headers.get("authorization")):
             service.monitor.denied += 1
             return None
-        async with service._sessions() as session:
-            tag = await session.get(_Tag, ruid)
         if tag and (tag.media_id is not None or tag.nocloud):
             service.monitor.denied += 1
             return None

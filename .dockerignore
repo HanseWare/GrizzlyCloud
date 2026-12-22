@@ -1,4 +1,5 @@
 **
+!build-audio.sh
 !LICENSE
 !THIRD_PARTY_NOTICES.md
 !pyproject.toml

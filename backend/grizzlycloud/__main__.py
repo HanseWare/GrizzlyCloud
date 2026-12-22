@@ -12,7 +12,6 @@ from starlette.staticfiles import StaticFiles
 
 from . import admin_https, authority, certificates, device_setup, preferences, tb2_https
 from .api import create_app
-from .device_cloud import Cloud
 from .service import Service
 from .tls import listen, server_context
 from .wire import BoxSettings
@@ -182,8 +181,6 @@ async def _serve(args: argparse.Namespace) -> bool:
         service.boxes.defaults = settings
         if args.profile_cert:
             await service.boxes.provision(service, args.profile_cert, args.profile_name, settings)
-        if not args.device_host and os.environ.get("GRIZZLYCLOUD_UPSTREAM_CONFIG"):
-            Cloud().configure(service, preview=True)
         if args.device_host:
             context = server_context(cert, key, args.trust, chain)
             await stack.enter_async_context(

@@ -58,7 +58,14 @@ export type Profile = {
   field2: number
   field6: number
   sync: Delivery
-  cloud: { configured: boolean; limits: CloudOptions; policy: CloudOptions }
+  cloud: {
+    configured: boolean
+    limits: CloudOptions
+    policy: CloudOptions
+    explicit_count: number
+    private_count: number
+    stream_content: boolean
+  }
   id: string
   name: string
   speaker: number

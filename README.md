@@ -20,12 +20,15 @@ Open [the local library](http://127.0.0.1:8787/#/media), upload an audio file yo
 
 Use `docker compose down` to stop and remove the container while retaining the volume. Follow the [Docker quickstart](docs/getting-started.md) to change the port, enable login or import existing TeddyCloud certificates. The default stack publishes no speaker port. Allow only trusted containers on its private network.
 
+The image builds an audio-only FFmpeg from pinned sources and includes the source archives, build script and license texts. See [audio conversion](docs/encoding.md) and [release checks](docs/operations.md).
+
 ## What works today
 
 - Import TAF files, convert common audio formats, edit artwork, queue playlists and check the library for broken links.
 - Manage tags by their full 16-digit UID, organize figures and review separate speaker profiles.
 - View playback events, manage optional MQTT discovery and signed webhooks, and export a portable library.
 - Start without an upstream account. Create or import a server identity and enroll each speaker separately through [protected setup](docs/certificates.md).
+- Keep custom tags local while routing permitted original titles and freshness checks through an [optional per-speaker route](docs/cloud.md). Check the credentials offline and stream downloads into a separate cache.
 
 The initial target is the CC3200. Speaker setup requires compatible hardware, trust configuration and a dedicated private route. **The setup wizard does not flash devices.** Additional hardware, vendor cloud behavior, migration and on-device settings still need work. Check [the acceptance queue](docs/acceptance.md) before considering a migration. Keep a working installation and private backups until playback and recovery have been tested.
 

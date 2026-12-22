@@ -22,6 +22,10 @@ from .taf import BLOCK, MAX_SIZE, InvalidTaf, _pages, _parse_header, stage_taf
 from .wire import inventory_items, inventory_payload, marked_items
 
 
+class _Unavailable(UpstreamError):
+    """Temporary upstream response eligible for validated, unexpired cache fallback."""
+
+
 @dataclass
 class _Access:
     cache: Path
@@ -100,15 +104,10 @@ class Upstream(Cloud):
             service.boxes.cache[name] = CacheRoute(box, ruid, source.lifetime, entry.lock)
         return self.entries[identity]
 
-    async def updates(
-        self, service: Service, request: Request, payload: bytes
-    ) -> tuple[frozenset[str], bytes | None]:
-        source = self.route(service, request, "freshness")
-        if not source:
-            return frozenset(), None
-        box = request.state.box_id
-        policy = service.boxes.cloud_policy(box)
-        inventory = inventory_items(payload)
+    @staticmethod
+    async def _eligible(
+        service: Service, box: str, source: Source, inventory: dict[str, int]
+    ) -> dict[str, int]:
         async with service._sessions() as session:
             local = set(
                 await session.scalars(
@@ -117,17 +116,31 @@ class Upstream(Cloud):
             )
         # The CC3200 response envelope is small, but the upstream request is
         # independent. Send all permitted titles, even those after slot 32.
-        entries = {
+        policy = service.boxes.cloud_policy(box)
+        return {
             key: audio_id
             for key, audio_id in inventory.items()
             if policy["content_v2"] and key not in local and source.allows(key, policy["all_tags"])
         }
+
+    async def updates(
+        self, service: Service, request: Request, payload: bytes
+    ) -> tuple[frozenset[str], bytes | None]:
+        source = self.route(service, request, "freshness")
+        if not source:
+            return frozenset(), None
+        box = request.state.box_id
+        entries = await self._eligible(service, box, source, inventory_items(payload))
+        if self.route(service, request, "freshness") is not source:
+            return frozenset(), None
         try:
             async with asyncio.timeout(3):
                 raw = await self._check(source, request, entries)
-                if not self.route(service, request, "freshness"):
+                # Ignore suggestions for tags that became local or private while waiting.
+                current = await self._eligible(service, box, source, entries)
+                if self.route(service, request, "freshness") is not source:
                     return frozenset(), None
-                updates = marked_items(raw) & entries.keys()
+                updates = marked_items(raw) & current.keys()
                 if not source.stream_content:
                     for key in updates:
                         self._access(service, box, source, key, 2).refresh = True
@@ -173,7 +186,9 @@ class Upstream(Cloud):
             except (OSError, httpx.HTTPError, InvalidTaf, TimeoutError, UpstreamError):
                 raise UpstreamError from None
         access = self._access(service, box, source, ruid, version)
-        async with access.lock, self.capacity:
+        async with AsyncExitStack() as held:
+            await held.enter_async_context(access.lock)
+            await held.enter_async_context(self.capacity)
             cached = await asyncio.to_thread(_cached, access)
             if not await self.title(service, request, feature, ruid):
                 return None
@@ -181,13 +196,25 @@ class Upstream(Cloud):
                 return cached
             try:
                 entry = await self._download(service, request, source, access, ruid, version)
-            except (httpx.NetworkError, httpx.TimeoutException, TimeoutError):
+            except (httpx.NetworkError, httpx.TimeoutException, TimeoutError, _Unavailable):
                 if cached:
-                    await service.record("cloud.failed", box=box, ruid=ruid, detail="using cache")
-                    return cached
+                    # Policy, age and contents may have changed during the attempted refresh.
+                    cached = await asyncio.to_thread(_cached, access)
+                    if await self.title(service, request, feature, ruid) is not source:
+                        return None
+                    if cached:
+                        await service.record(
+                            "cloud.failed", box=box, ruid=ruid, detail="using cache"
+                        )
+                        return cached
                 raise UpstreamError from None
             except (OSError, httpx.HTTPError, InvalidTaf, UpstreamError):
                 raise UpstreamError from None
+            if isinstance(entry, Relay):
+                # Transfer the locks to the response, even for an open 206 relay.
+                # A disconnect must close files and the upstream before releasing them.
+                held.push_async_callback(entry.stack.aclose)
+                entry.stack = held.pop_all()
             if isinstance(entry, Cached):
                 access.refresh = False
                 await service.record("content.cached", box=box, ruid=ruid)
@@ -224,6 +251,7 @@ class Upstream(Cloud):
         ruid: str,
         version: int,
         length: str | None,
+        access: _Access | None = None,
     ) -> Relay:
         """Check the header before committing HTTP 200, then gate the final block."""
         blocks = reply.aiter_raw(BLOCK)
@@ -235,6 +263,17 @@ class Upstream(Cloud):
             service, request, feature, ruid
         ):
             raise UpstreamError
+
+        pending = bytearray()
+        staging = None
+        output = None
+        if access is not None:
+            directory = checked_directory(service.data_dir)
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            staging = directory / f"{uuid4().hex}.part"
+            stack.callback(staging.unlink, missing_ok=True)
+            output = stack.enter_context(staging.open("xb"))
+            pending.extend(initial)
 
         async def payload() -> AsyncIterator[bytes]:
             box = request.state.box_id
@@ -250,14 +289,31 @@ class Upstream(Cloud):
                     pages = _pages(block, pages)
                     remaining -= len(block)
                     digest.update(block)
+                    if output is not None:
+                        pending.extend(block)
+                        if len(pending) >= 128 * 1024 or not remaining:
+                            if not await self.title(service, request, feature, ruid):
+                                raise UpstreamError
+                            await asyncio.to_thread(output.write, bytes(pending))
+                            pending.clear()
                     if remaining:
                         yield block
                     else:
                         last = block
                 if remaining or not last or pages < 3 or digest.digest() != header.digest:
                     raise UpstreamError
+                if output is not None:
+                    await asyncio.to_thread(output.close)
                 if not await self.title(service, request, feature, ruid):
                     raise UpstreamError
+                if access is not None and staging is not None:
+                    # All pages, length, checksum and permissions were verified.
+                    # Only a complete 200 response may replace a good cache entry.
+                    staging.replace(access.cache)
+                    access.refresh = False
+                    await service.record("content.cached", box=box, ruid=ruid)
+                    if version == 2:
+                        schedule(service, access.cache, access.lock)
             except (OSError, httpx.HTTPError, InvalidTaf, TimeoutError, UpstreamError):
                 await service.record("cloud.failed", box=box, ruid=ruid, detail="incomplete stream")
                 # HTTP headers are committed. A short response is the only safe signal.
@@ -306,13 +362,25 @@ class Upstream(Cloud):
                         return None
                 client = await stack.enter_async_context(self.client(source, timeout=10))
                 reply = await stack.enter_async_context(client.stream("GET", url, headers=headers))
-                if reply.status_code in (404, 410):
-                    return None
+                if reply.status_code in (401, 403, 404, 410):
+                    # An explicit rejection supersedes an older successful cache entry.
+                    # The caller holds this exact speaker, origin, version and tag lock.
+                    if access is not None:
+                        checked_directory(service.data_dir)
+                        access.cache.unlink(missing_ok=True)
+                    if reply.status_code in (404, 410):
+                        return None
+                    raise UpstreamError
+                if reply.status_code in (500, 502, 503, 504):
+                    raise _Unavailable
                 if reply.headers.get("content-encoding", "identity") != "identity":
                     raise UpstreamError
                 if reply.status_code == 206:
-                    if not self.route(service, request, f"content_v{version}"):
-                        raise UpstreamError
+                    if (
+                        await self.title(service, request, f"content_v{version}", ruid)
+                        is not source
+                    ):
+                        return None
                     return self._partial(stack, reply, headers.get("Range", ""))
                 if reply.status_code != 200:
                     raise UpstreamError
@@ -321,8 +389,10 @@ class Upstream(Cloud):
                     not length.isdecimal() or len(length) > 10 or int(length) > MAX_SIZE
                 ):
                     raise UpstreamError
-                if access is None:
-                    return await self._stream(service, request, stack, reply, ruid, version, length)
+                if access is None or (source.progressive_cache and version == 2):
+                    return await self._stream(
+                        service, request, stack, reply, ruid, version, length, access
+                    )
                 directory = checked_directory(access.cache.parent.parent)
                 directory.mkdir(mode=0o700, parents=True, exist_ok=True)
                 download = directory / f"{uuid4().hex}.download"
@@ -337,8 +407,8 @@ class Upstream(Cloud):
                             raise UpstreamError
                         await asyncio.to_thread(target.write, chunk)
             audio_id, checksum = await asyncio.to_thread(_validate, download, staging)
-            if not self.route(service, request, f"content_v{version}"):
-                raise UpstreamError
+            if await self.title(service, request, f"content_v{version}", ruid) is not source:
+                return None
             staging.replace(access.cache)
             return Cached(access.cache, audio_id, checksum)
         finally:

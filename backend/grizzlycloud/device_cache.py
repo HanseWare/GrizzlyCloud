@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import re
 import stat
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -46,6 +47,17 @@ def checked_directory(root: Path) -> Path:
     if directory.is_symlink() or directory.is_junction() or directory.resolve() != directory:
         raise OSError("Untrusted cache directory")
     return directory
+
+
+def available(root: Path, path: Path, lifetime: int) -> bool:
+    """Check the final path again after reacquiring the cache lock for transmission."""
+    try:
+        if path.parent != checked_directory(root) or not _FILENAME.fullmatch(path.name):
+            return False
+        info = path.lstat()
+        return stat.S_ISREG(info.st_mode) and 0 <= time.time() - info.st_mtime < lifetime
+    except OSError:
+        return False
 
 
 def _scan(root: Path, routes: dict[str, CacheRoute], ruid: str | None) -> dict[str, CacheEntry]:

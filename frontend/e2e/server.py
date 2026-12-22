@@ -7,12 +7,12 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from grizzlycloud import accounts
-from grizzlycloud.__main__ import arguments, run
-from grizzlycloud.service import Service
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from grizzlycloud import accounts
+from grizzlycloud.__main__ import arguments, run
+from grizzlycloud.service import Service
 
 
 def preview_profile(folder: Path) -> Path:
@@ -43,6 +43,8 @@ trust = "unused.pem"
 start_disabled = true
 time = true
 freshness = true
+content_v2 = true
+all_tags = true
 ota_check = true
 ota_delivery = true
 cloud_reset = true

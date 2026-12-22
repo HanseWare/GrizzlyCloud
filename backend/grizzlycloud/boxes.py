@@ -37,6 +37,15 @@ class _Profile(_Base):
     overrides: Mapped[dict[str, object]] = mapped_column(JSON)
 
 
+class _PrivateTag(_Base):
+    """Speaker-scoped evidence only. Never persist the authentication header."""
+
+    __tablename__ = "box_private_tags"
+
+    box: Mapped[str] = mapped_column(primary_key=True)
+    ruid: Mapped[str] = mapped_column(primary_key=True)
+
+
 class _Delivery(_Base):
     __tablename__ = "box_last_delivery"
 
@@ -66,6 +75,9 @@ KEYS = (
 
 class CloudView(BaseModel):
     configured: bool
+    explicit_count: int = 0
+    private_count: int = 0
+    stream_content: bool = False
     limits: dict[str, bool]
     policy: dict[str, bool]
 
@@ -209,11 +221,13 @@ class BoxStore:
         self.history_length = 1000
         self.import_metadata = True
         self.import_artwork = True
+        self.cloud_scope: dict[str, tuple[int, bool]] = {}
         self.cloud_defaults: dict[str, dict[str, bool]] = {}
         self.cloud_limits: dict[str, dict[str, bool]] = {}
         self._sync: dict[str, SyncView] = {}
         self._revisions: dict[str, int] = {}
         self.cache: dict[str, CacheRoute] = {}
+        self.private_tags: dict[str, set[str]] = {}
         self.diagnostics = Diagnostics()
         self._changes: dict[str, ProfileChange] = {}
         self._live: dict[str, _Live] = {}
@@ -225,6 +239,9 @@ class BoxStore:
         async with service._db.begin() as connection:
             await connection.run_sync(_Base.metadata.create_all)
         async with service._sessions() as session:
+            self.private_tags.clear()
+            for item in await session.scalars(select(_PrivateTag)):
+                self.private_tags.setdefault(item.box, set()).add(item.ruid)
             rows = await session.scalars(select(_Profile))
             self._changes = {row.id: ProfileChange.model_validate(row.overrides) for row in rows}
             # Startup defaults and upstream policy may have changed. The previous
@@ -234,6 +251,17 @@ class BoxStore:
                 entry.id: SyncView.model_validate(entry.receipt | {"pending": True})
                 for entry in receipts
             }
+
+    async def protect_tag(self, box: str, ruid: str) -> None:
+        private = self.private_tags.setdefault(box, set())
+        if ruid in private:
+            return
+        async with self._service._write:
+            if ruid in private:
+                return
+            async with self._service._sessions.begin() as session:
+                await session.merge(_PrivateTag(box=box, ruid=ruid))
+            private.add(ruid)
 
     async def provision(
         self, service: "Service", cert: Path, name: str, settings: BoxSettings
@@ -296,8 +324,12 @@ class BoxStore:
         chosen = self.cloud_defaults.get(box, {}) | (
             self._changes.get(box, ProfileChange()).cloud or {}
         )
+        count, stream = self.cloud_scope.get(box, (0, False))
         return CloudView(
             configured=box in self.cloud_limits,
+            explicit_count=count,
+            private_count=len(self.private_tags.get(box, ())),
+            stream_content=stream,
             limits=limits,
             policy={key: limits[key] and chosen.get(key, False) for key in KEYS},
         )

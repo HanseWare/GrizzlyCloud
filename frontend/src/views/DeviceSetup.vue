@@ -83,6 +83,10 @@ const messages: Record<string, [string, string]> = {
     'Only private home network addresses are allowed.',
   ],
   port_failed: ['Der Port konnte nicht geöffnet werden.', 'The port could not be opened.'],
+  upstream_config: [
+    'Die private Cloud-Konfiguration oder ihre Dateien sind ungültig oder nicht lesbar. Prüfe GRIZZLYCLOUD_UPSTREAM_CONFIG.',
+    'The private cloud configuration or its files are invalid or unreadable. Check GRIZZLYCLOUD_UPSTREAM_CONFIG.',
+  ],
   certificate_invalid: [
     'Das ist kein einzelnes öffentliches Zertifikat. Du brauchst client.der aus der Sicherung der Box, keinen privaten Schlüssel.',
     'This is not a single public certificate. Use client.der from the speaker backup, not a private key.',

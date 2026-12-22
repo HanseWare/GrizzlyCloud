@@ -16,6 +16,16 @@ export const editable = [
   'field6',
 ] as const
 
+// A preset never enables forwarding or broadens the current tag selection.
+export function audioOnly(selection: CloudOptions, limits: CloudOptions) {
+  const next = { ...selection }
+  for (const key of cloudKeys) {
+    if (key === 'enabled' || key === 'all_tags') continue
+    next[key] = limits[key] && (key === 'content_v2' || key === 'freshness')
+  }
+  return next
+}
+
 export function changedPolicy(profile: Profile, selection: CloudOptions) {
   const { configured, policy, limits } = profile.cloud
   const patch: Partial<CloudOptions> = {}

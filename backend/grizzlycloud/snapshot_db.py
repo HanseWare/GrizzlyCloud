@@ -21,6 +21,7 @@ TABLES = (
     "boxes",
     "box_profiles",
     "box_last_delivery",
+    "box_private_tags",
     "plays",
     "events",
     "preferences",

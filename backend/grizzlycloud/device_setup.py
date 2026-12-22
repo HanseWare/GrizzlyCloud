@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import socket
+import ssl
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -19,12 +20,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
+import httpx
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import accounts, authority, certificates, first_run, preferences
+from .device_cloud import Cloud
 from .service import Service
 from .tls import listen, server_context
 from .wire import BoxSettings
@@ -159,6 +163,27 @@ class DeviceSetup:
             raise
         self.saved = saved
 
+    def preview(self) -> None:
+        """Expose current policy for profile edits without loading transport credentials."""
+        boxes = self.service.boxes
+        if boxes.diagnostics.listening:
+            # An explicit listener (including TB2) already owns the active policy.
+            return
+        try:
+            Cloud().configure(self.service, preview=True)
+        except (OSError, ValueError, RuntimeError, httpx.InvalidURL):
+            # A failed reload must not leave the previous permissions in effect.
+            boxes.cloud_limits = {}
+            boxes.cloud_scope = {}
+            boxes.cloud_defaults = {}
+            boxes.diagnostics.cloud_enabled = False
+            if self.readable:
+                self.error = "upstream_config"
+            log.warning("Upstream policy unavailable. Check GRIZZLYCLOUD_UPSTREAM_CONFIG.")
+        else:
+            if self.error == "upstream_config":
+                self.error = None
+
     async def open(self, saved: _Saved) -> None:
         """Start the listener. Raise HTTPException with a stable code if that is impossible."""
         if not saved.boxes:
@@ -177,7 +202,16 @@ class DeviceSetup:
             listener = listen(self.service, context, saved.host, saved.port, self.settings)
             try:
                 await listener.__aenter__()
+            except (ValueError, TypeError, UnsupportedAlgorithm, httpx.InvalidURL):
+                # The device app loads the private route files before binding the socket.
+                if not os.environ.get("GRIZZLYCLOUD_UPSTREAM_CONFIG"):
+                    raise
+                raise HTTPException(409, "upstream_config") from None
             except OSError as error:
+                if os.environ.get("GRIZZLYCLOUD_UPSTREAM_CONFIG") and (
+                    error.filename or isinstance(error, ssl.SSLError)
+                ):
+                    raise HTTPException(409, "upstream_config") from None
                 codes = {error.errno, getattr(error, "winerror", None)}
                 reason = next((k for k, v in _PORT_ERRORS.items() if v & codes), "port_failed")
                 raise HTTPException(409, reason) from None
@@ -193,15 +227,22 @@ class DeviceSetup:
         if listener is not None:
             await listener.__aexit__(None, None, None)
             preferences.set_device_port(self.service, None)
+            info = self.service.boxes.diagnostics
+            info.listening = info.tb2_port is not None
+            if not info.listening:
+                info.cloud_enabled = False
 
     async def resume(self) -> None:
         """Apply the saved choice. A failure is reported in the UI and never stops the app."""
-        if self.managed and self.saved.enabled:
-            try:
-                await self.open(self.saved)
-            except HTTPException as error:
-                self.error = str(error.detail)
-                log.warning("Device port not started: %s", self.error)
+        if not self.managed or not self.saved.enabled:
+            self.preview()
+            return
+        try:
+            await self.open(self.saved)
+        except HTTPException as error:
+            self.preview()
+            self.error = str(error.detail)
+            log.warning("Device port not started: %s", self.error)
 
     async def change(self, saved: _Saved) -> None:
         """Open first, save after success. Return to the previous listener on failure."""
@@ -211,12 +252,18 @@ class DeviceSetup:
         try:
             if saved.enabled:
                 await self.open(saved)
+            else:
+                self.error = None
+                self.preview()
             await asyncio.to_thread(self.store, saved)
         except BaseException:
             await self.close()
             if running:
                 self.saved = previous
                 await self.resume()
+            else:
+                # The upstream may have loaded successfully before a failed socket bind.
+                self.preview()
             raise
 
 
@@ -229,10 +276,11 @@ async def manage(
 ) -> AsyncIterator[DeviceSetup]:
     setup = DeviceSetup(service, settings, managed=managed, container=container)
     _active[service] = setup
-    await setup.resume()
     try:
+        await setup.resume()
         yield setup
     finally:
+        _active.pop(service, None)
         await setup.close()
 
 
@@ -269,7 +317,7 @@ def install(
             authority=setup.folder.is_dir(),
             imported=authority.Authority(setup.folder).marker.is_file(),
             enabled=saved.enabled,
-            listening=service.boxes.diagnostics.listening,
+            listening=service.boxes.diagnostics.port is not None,
             host=saved.host or (found[0] if found else ""),
             port=saved.port,
             addresses=found,
