@@ -4,6 +4,8 @@
 
 **Public preview** · [Documentation](https://hanseware.github.io/GrizzlyCloud/) · [Roadmap](docs/roadmap.md) · [Compatibility](docs/acceptance.md) · [Report an issue](https://github.com/HanseWare/GrizzlyCloud/issues)
 
+![GrizzlyCloud dashboard with three synthetic recordings and no connected speaker](docs/dashboard.png)
+
 ## Try it with Docker Compose
 
 Install Docker with Linux containers and the Compose v2 plugin. The first build downloads dependencies.

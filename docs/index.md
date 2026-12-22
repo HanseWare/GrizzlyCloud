@@ -5,6 +5,8 @@ GrizzlyCloud serves audio from a local library, links recordings to NFC figures 
 [Start with Docker](getting-started.md){ .md-button .md-button--primary }
 [Check compatibility](acceptance.md){ .md-button }
 
+![The dashboard with generated audio examples, speaker setup and live events](dashboard.png)
+
 ## Choose a task
 
 <div class="grid cards" markdown>
