@@ -58,7 +58,8 @@ class _Lab:
 async def lab(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> AsyncIterator[_Lab]:
-    stream = getattr(request, "param", False)
+    mode = getattr(request, "param", False)
+    stream = mode is True
     server, key = _identity(tmp_path, "backend")
     device, private = _identity(tmp_path, "speaker")
     remote, private_server = _identity(tmp_path, "upstream")
@@ -150,6 +151,7 @@ key = "speaker.key"
 trust = "upstream.pem"
 start_disabled = true
 stream_content = {str(stream).lower()}
+progressive_cache = {str(mode == "progressive").lower()}
 time = true
 log = true
 claim = true
@@ -372,6 +374,35 @@ def encoded(tmp_path: Path) -> bytes:
     encode_audio(BytesIO(_tone(tmp_path / "tone.wav")), output, ".wav")
     assert len(output.getvalue()) > 8192
     return output.getvalue()
+
+
+@pytest.mark.parametrize("lab", ["progressive"], indirect=True)
+async def test_progressive_playback_and_offline_resume(lab: _Lab, encoded: bytes) -> None:
+    url = "/v2/content/" + OFFICIAL
+    directory = lab.service.data_dir / "upstream-cache"
+    lab.audio = encoded
+    lab.pause = "last_byte"
+    try:
+        async with asyncio.timeout(5), lab.box.stream("GET", url) as reply:
+            assert reply.status_code == 200 and int(reply.headers["content-length"]) == len(encoded)
+            chunks = reply.aiter_raw(4096)
+            first = (await anext(chunks)) + (await anext(chunks))
+            assert lab.stalled.is_set() and first == encoded[:8192]
+            assert list(directory.glob("*.part")) and not list(directory.glob("*.taf"))
+            lab.resume.set()
+            assert first + b"".join([chunk async for chunk in chunks]) == encoded
+    finally:
+        lab.resume.set()
+    lab.pause = None
+    lab.status = 503
+    resume = await lab.box.get(url, headers={"Range": "bytes=4096-"})
+    assert resume.status_code == 206 and resume.content == encoded[4096:]
+    assert len(lab.logs) == 1
+    assert [path.read_bytes() for path in directory.glob("*.taf")] == [encoded]
+    assert not list(directory.glob("*.part"))
+    await lab.patch(enabled=False)
+    assert (await lab.box.get(url)).status_code == 404
+    assert len(lab.logs) == 1
 
 
 @pytest.mark.parametrize("lab", [True], indirect=True)
