@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request, Response
 from starlette.responses import FileResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from . import redownload
 from .device_cache import available
 from .device_cloud import Relay, UpstreamError
 from .device_upstream import Upstream
@@ -229,8 +230,16 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
             # A local assignment can change while the upstream check is in flight.
             assignments = await service.audio_ids()
             sync = service.boxes.prepare_sync(box, upstream_reply)
+            source = remote.sources.get(box)
+            requested = await redownload.marks(
+                service,
+                box,
+                assignments,
+                authenticated_origin=source is not None
+                and source.fingerprint == getattr(request.state, "device_key", ""),
+            )
             data, count = freshness(
-                body, assignments, sync.values, marks, await service.live_tags()
+                body, assignments, sync.values, marks, await service.live_tags(), requested
             )
         except ValueError:
             return Response(status_code=400)
@@ -258,9 +267,20 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
             await service.observe(key)
         media = await service.resolve(key)
         box = request.state.box_id
+        ticket = (
+            await redownload.pending(service, box, key, media.id if media else None)
+            if discover
+            else None
+        )
+
+        def deliver(response: Response) -> Response:
+            return redownload.Delivery(service, ticket, response) if ticket else response
+
         if media is None and remote.sources:
             try:
-                cached = await remote.resolve(service, request, key, 2 if discover else 1)
+                cached = await remote.resolve(
+                    service, request, key, 2 if discover else 1, bypass=ticket is not None
+                )
             except UpstreamError:
                 await service.record("cloud.failed", ruid=key, box=box)
                 return Response(status_code=502)
@@ -270,7 +290,7 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
                 except BaseException:
                     await cached.stack.aclose()
                     raise
-                return cached
+                return deliver(cached)
             if not service.boxes.allowed(box):
                 return _closing(403)
             if cached:
@@ -282,8 +302,10 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
                     feature = "content_v2" if discover else "content_v1"
                     return await remote.title(service, request, feature, key) is not None
 
-                return _AudioFile(
-                    str(cached.path), cached.audio_id, service, key, cache_allowed=allowed
+                return deliver(
+                    _AudioFile(
+                        str(cached.path), cached.audio_id, service, key, cache_allowed=allowed
+                    )
                 )
         if media is None or not media.path.is_file():
             await service.record("content.missing", ruid=key, box=request.state.box_id)
@@ -291,7 +313,7 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
         await service.record(
             "content.requested", ruid=key, box=request.state.box_id, detail=media.title
         )
-        return _AudioFile(str(media.path), media.audio_id, service, key)
+        return deliver(_AudioFile(str(media.path), media.audio_id, service, key))
 
     @app.get("/v1/content/{ruid}")
     async def system_slot(request: Request, ruid: str) -> Response:

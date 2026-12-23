@@ -275,7 +275,11 @@ class Service:
                         }:
                             await self._track_play(session, event)
                         session.add(event)
-                        if event.box:
+                        # Operator actions belong in per-box history without faking a heartbeat.
+                        if event.box and event.kind not in {
+                            "redownload.queued",
+                            "redownload.cancelled",
+                        }:
                             await session.merge(_Box(id=event.box, last_seen=now))
                     await session.flush()
                     oldest = events[-1].id - self.boxes.history_length

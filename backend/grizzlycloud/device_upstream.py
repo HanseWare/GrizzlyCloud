@@ -173,7 +173,7 @@ class Upstream(Cloud):
             return bytes(response)
 
     async def resolve(
-        self, service: Service, request: Request, ruid: str, version: int
+        self, service: Service, request: Request, ruid: str, version: int, *, bypass: bool = False
     ) -> Cached | Relay | None:
         feature = f"content_v{version}"
         source = await self.title(service, request, feature, ruid)
@@ -189,7 +189,9 @@ class Upstream(Cloud):
         async with AsyncExitStack() as held:
             await held.enter_async_context(access.lock)
             await held.enter_async_context(self.capacity)
-            cached = await asyncio.to_thread(_cached, access)
+            # Keep the existing file intact, but never satisfy a one-shot request
+            # from that file, even if the origin times out during refresh.
+            cached = None if bypass else await asyncio.to_thread(_cached, access)
             if not await self.title(service, request, feature, ruid):
                 return None
             if cached and not access.refresh:

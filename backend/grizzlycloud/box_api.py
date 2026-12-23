@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI, HTTPException, Request
 
-from . import device_cache
+from . import device_cache, redownload
 from .boxes import BoxProfile, Diagnostics, ProfileChange
 from .service import MediaInfo, Service
 from .uid import UID
@@ -93,3 +93,4 @@ def install(app: FastAPI, service: Service) -> None:
     from . import box_models
 
     box_models.install(app, service)
+    redownload.install(app, service)

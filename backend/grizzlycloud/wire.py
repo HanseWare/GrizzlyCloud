@@ -146,6 +146,7 @@ def freshness(
     settings: BoxSettings,
     external: frozenset[str] = frozenset(),
     live: frozenset[str] = frozenset(),
+    requested: frozenset[str] = frozenset(),
 ) -> tuple[bytes, int]:
     """Flag changed local assignments. Never invalidate an unknown cached title."""
     inventory = _decode(_Inventory, payload)
@@ -161,6 +162,15 @@ def freshness(
     # Leave space for larger int32 varints in the 305-byte CC3200 response.
     maximum = min(32, (305 - reply.ByteSize()) // 9)
     seen: set[int] = set()
+    # Reserve room for explicit one-shot requests even in a long Live inventory.
+    # Only mark titles that the speaker itself reported.
+    if requested:
+        for entry in inventory.entries:
+            if entry.uid not in seen and UID.from_int(entry.uid).ruid in requested:
+                reply.stale.append(entry.uid)
+                seen.add(entry.uid)
+                if len(seen) == maximum:
+                    return reply.SerializeToString(), len(seen)
     for entry in inventory.entries:
         key = UID.from_int(entry.uid).ruid
         audio_id = assignments.get(key)

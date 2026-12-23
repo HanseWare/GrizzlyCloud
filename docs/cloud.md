@@ -9,7 +9,7 @@ Use a separate private folder per speaker. Prepare the speaker's own client cert
 1. Complete [protected speaker setup](certificates.md) and play a local assignment first. Keep the upstream switch off. Mark custom figures **No-cloud** before the first sync, especially tags whose UID begins with `E00403`.
 2. Create and check the route below. The helper uses `https://prod.de.tbs.toys` by default. A server must resolve this hostname independently of any DNS override used by the speaker.
 3. Start the service with that route and review the **speaker profile**. Keep the existing local box settings. Allow V2 audio and freshness only, check the tag scope, then enable the cloud master switch and save. An existing saved policy can override the initial off state.
-4. Request an authorized original title that is missing from the speaker's SD card. Check the content request, completed transfer and playback separately. Try a local tag again. It should play without an upstream lookup. A silent cache hit or SD playback alone cannot verify the route.
+4. Request an authorized original title that is missing from the speaker's SD card, or [request one fresh download](#request-one-fresh-download) for an existing title. Check the content request, completed transfer and playback separately. Try a local tag again. It should play without an upstream lookup. A silent cache hit or SD playback alone cannot verify the route.
 5. Turn off cloud access in the speaker profile to return to local assignments. This also cuts off access to the server's upstream cache. Removing the TOML mount and restarting the service removes access to the credentials.
 
 ### Create and check a route
@@ -135,11 +135,21 @@ Most switches default to false. A nonempty explicit `ruids` list enables V2 cont
 
 **Enabling firmware delivery can change installed device software. Enabling cloud reset can change the upstream account or speaker state.** Neither action runs at startup or as an admin probe. TLS authenticates the endpoint. GrizzlyCloud does not independently validate firmware signatures. A timeout does not establish whether an upstream reset took effect. Leave these switches off during routine media tests.
 
+### Request one fresh download
+
+Open the saved tag in **Tags**, expand the one-time download section and check the selected speaker and source. Save any assignment edits first. Request the download only when the replacement is reachable. The CC3200 may hide its current SD copy until it receives the new one. There is no remote file deletion command in this workflow.
+
+1. Choose the speaker and request a new download. The request belongs only to that speaker and tag. Local assignments, including No-cloud assignments, use the local file. Original titles need an allowed V2 route. The action never enables forwarding.
+2. With the figure removed and Wi-Fi available, hold one ear until the signal, wait for the LED to turn green, then put the figure back. See the [speaker sync instructions](https://support.tonies.com/hc/de/articles/29036498212754-Die-Toniebox-1-mit-mytonies-synchronisieren). The server can mark only tags in the reported inventory. A title already missing from the SD card can be requested directly.
+3. Check for the V2 request and the completed transfer. During an explicit request the server bypasses its upstream cache, even during an outage. A complete HTTP 200 delivery clears the request. Partial transfers, disconnects and errors leave it pending. Confirm actual playback separately.
+
+The request survives a service restart. Cancel it in the same tag editor to stop future marks and restore normal cache behavior. Cancellation cannot recall a response the speaker already received. Changing the assigned media or deleting the tag clears pending requests. Live mode, changed audio IDs and independent upstream marks can still trigger their own updates. See the [device protocol](protocol.md#one-time-downloads) for API details.
+
 ### Freshness and playback
 
 The service sends the entire filtered inventory within the accepted 128 KiB request bound. It sends an empty inventory to obtain settings when no eligible entries remain or V2 content is off. Only marks for submitted titles can affect the speaker. Remote settings are considered only when the profile allows upstream values. If the check fails, GrizzlyCloud retains its local settings and local marks. The final CC3200 response still caps the total at 32 marks so the response fits the observed device envelope.
 
-A mark may invalidate the speaker's own cached copy. In the default cached mode a matching V2 request refreshes the corresponding cached title. When that refresh encounters a connection failure, a timeout or HTTP 500, 502, 503 or 504, GrizzlyCloud checks the cached file again and may serve it while unexpired and permitted. An upstream 401, 403, 404 or 410 removes the corresponding server cache entry so a later outage cannot revive it. The device's own storage is independent. A pending refresh is held in memory until a successful fetch or restart.
+A mark may invalidate the speaker's own cached copy. In the default cached mode a matching V2 request refreshes the corresponding cached title. When that refresh encounters a connection failure, a timeout or HTTP 500, 502, 503 or 504, GrizzlyCloud checks the cached file again and may serve it while unexpired and permitted. An upstream 401, 403, 404 or 410 removes the corresponding server cache entry so a later outage cannot revive it. The device's own storage is independent. This automatic upstream refresh is held in memory until a successful fetch or restart. Explicit one-time requests take precedence and persist in the local database.
 
 A cache miss forwards ordinary single ranges such as `bytes=4096-` and decimal audio IDs from `If-Range`. For HTTP 206 the relay checks the returned interval and length before streaming bytes. Partial replies never become cache entries. When both streaming options are off, a complete HTTP 200 response must pass local TAF checks before the speaker receives any bytes. This preserves the behavior of older configurations. Failures before response headers can return 502.
 

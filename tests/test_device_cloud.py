@@ -466,3 +466,43 @@ async def test_aborted_device_closes_direct_upstream(lab: _Lab, encoded: bytes) 
     await asyncio.wait_for(lab.disconnected.wait(), timeout=4)
     assert not (lab.service.data_dir / "upstream-cache").exists()
     assert (await lab.box.get("/v1/time")).content == CLOCK
+
+
+@pytest.mark.parametrize("lab", ["progressive", True], indirect=True)
+async def test_one_shot_disconnect_retry_and_requeue(lab: _Lab, encoded: bytes) -> None:
+    url = "/v2/content/" + OFFICIAL
+    status = f"/api/tags/{OFFICIAL}/redownloads"
+    action = f"{status}/{lab.key}"
+    await lab.service.observe(OFFICIAL)
+    assert (await lab.api.put(action)).json()["pending"]
+    lab.audio = encoded
+    lab.pause = "close"
+    async with lab.box.stream("GET", url) as reply:
+        assert await anext(reply.aiter_raw(4096)) == encoded[:4096]
+    await asyncio.wait_for(lab.disconnected.wait(), timeout=4)
+    assert (await lab.api.get(status)).json()[0]["pending"]
+
+    # Finish a transfer that was already in flight when the user queued a new one.
+    lab.pause = "last_byte"
+    lab.stalled.clear()
+    try:
+        async with asyncio.timeout(5), lab.box.stream("GET", url) as reply:
+            assert reply.status_code == 200
+            await lab.stalled.wait()
+            assert not (await lab.api.delete(action)).json()["pending"]
+            assert (await lab.api.put(action)).json()["pending"]
+            lab.resume.set()
+            assert await reply.aread() == encoded
+    finally:
+        lab.resume.set()
+    lab.pause = None
+    # The next request on this connection follows the completed response.
+    assert (await lab.box.get("/v1/time")).content == CLOCK
+    assert (await lab.api.get(status)).json()[0]["pending"]
+    lab.audio = _taf()
+    assert (await lab.box.get(url)).content == lab.audio
+    async with asyncio.timeout(4):
+        while (await lab.api.get(status)).json()[0]["pending"]:
+            await asyncio.sleep(0.02)
+    assert len([item for item in lab.logs if item[0] == "GET " + url]) == 3
+    assert sum(e.kind == "redownload.sent" for e in (await lab.service.state()).events) == 1

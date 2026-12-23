@@ -49,7 +49,17 @@ Use eight bytes throughout, including leading zeroes. This synthetic example exe
 | Protobuf fixed64 bytes, little-endian | `56 34 12 ab ef be ad de` |
 | RTNL tag payload, low word first, each word big-endian | `ab 12 34 56 de ad be ef` |
 
-Freshness requests use repeated field 1 submessages with fixed64 UID in field 1 and fixed32 audio ID in field 2. The response has one unpacked fixed64 field 1 per changed assignment. This preview marks any different ID regardless of ordering, ignores unknown tags and deduplicates results. The response budget is 305 bytes, allowing at most 32 changes with the standard settings (302 bytes). Longer int32 encodings reduce the available space for marks. A larger inventory may need several checks and downloads. Replacing a TAF while reusing its audio ID cannot trigger a refresh.
+Freshness requests use repeated field 1 submessages with fixed64 UID in field 1 and fixed32 audio ID in field 2. The response has one unpacked fixed64 field 1 per changed assignment. This preview marks any different ID regardless of ordering, ignores unknown tags and deduplicates results. The response budget is 305 bytes, allowing at most 32 changes with the standard settings (302 bytes). Longer int32 encodings reduce the available space for marks. A larger inventory may need several checks and downloads. A replacement with the same audio ID needs a one-time request or the persistent Live flag to trigger a local refresh.
+
+## One-time downloads
+
+* `GET /api/tags/{ruid}/redownloads` returns the known speakers, the currently permitted source, a reason when unavailable and the pending flag. Use the byte-reversed 16-digit hex tag ID. An unknown tag or speaker returns 404.
+* `PUT /api/tags/{ruid}/redownloads/{box_id}` requests a single transfer without a request body. Repeating the request while pending is idempotent. Missing media or a disallowed source returns 409. This action never changes the profile or its last-seen time.
+* `DELETE /api/tags/{ruid}/redownloads/{box_id}` cancels future marks and cache bypass. Cancellation is also idempotent and remains available when the source becomes unavailable.
+
+On the next CC3200 poll, eligible one-time marks take priority within the same 305-byte and 32-title limits. Duplicate entries count once. The request stays pending until GrizzlyCloud sends the complete HTTP 200 body for that speaker's matching V2 request. A 206 response or failed delivery cannot clear the request. An in-flight response from an earlier request cannot clear a new one. Local and upstream eligibility is checked again on use. A forced cloud fetch never substitutes a prior server cache entry on a temporary failure.
+
+The events `redownload.queued`, `redownload.cancelled` and `redownload.sent` distinguish operator action from completed delivery. Playback needs separate RTNL or audible confirmation. The queue is operational state, deliberately omitted from portable snapshots. See [one-time download instructions](cloud.md#request-one-fresh-download).
 
 ## Speaker configuration and delivery
 

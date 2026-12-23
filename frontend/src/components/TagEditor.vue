@@ -9,6 +9,7 @@ import { api, multipart } from '../api'
 import { validHex, reverseId, type Tag, type Media } from '../model'
 import Modal from './Modal.vue'
 import AudioIdWarning from './AudioIdWarning.vue'
+import TagRedownload from './TagRedownload.vue'
 import Button from './ui/button/Button.vue'
 import DeleteGuard from './DeleteGuard.vue'
 import ImagePicker from './ImagePicker.vue'
@@ -32,6 +33,17 @@ const busy = ref(false)
 const error = ref('')
 const picture = ref<File | null>()
 const current = computed(() => library.tags.get(selection.value))
+const edited = computed(
+  () =>
+    !current.value ||
+    name.value !== current.value.name ||
+    mediaId.value !== (current.value.media_id ?? '') ||
+    live.value !== !!current.value.live ||
+    claimed.value !== !!current.value.claimed ||
+    nocloud.value !== !!current.value.nocloud ||
+    choice.value !== undefined ||
+    picture.value !== undefined,
+)
 const ruid = computed(() =>
   validHex(value.value)
     ? kind.value === 'uid'
@@ -155,6 +167,13 @@ async function apply(remove = false) {
           :previous="library.indexed.get(current?.media_id || '')"
           :next="library.indexed.get(mediaId)"
           :de="de"
+        />
+        <TagRedownload
+          v-if="selection"
+          :key="selection"
+          :ruid="selection"
+          :edited="edited"
+          v-model:busy="busy"
         />
         <details class="tag-policy">
           <summary class="cursor-pointer font-semibold">

@@ -22,6 +22,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from . import device_firmware
+from .boxes import in_tag_scope
 from .service import Service, _Tag
 
 _USER_AGENT = re.compile(r"TB/[0-9]{1,12} SP/[0-9]{1,12} HW/[0-9]{1,12}")
@@ -124,7 +125,7 @@ class Source:
             self.private.add(ruid)
         if ruid in self.private:
             return False
-        return ruid in self.permitted or (all_tags and ruid.endswith("0304e0"))
+        return in_tag_scope(ruid, self.permitted, all_tags)
 
 
 def _context(route: _Route, base: Path) -> tuple[ssl.SSLContext, str]:
@@ -277,9 +278,7 @@ class Cloud:
                     "cloud_reset": False,
                 }
         self.sources = sources
-        service.boxes.cloud_scope = {
-            box: (len(values), streaming[box]) for box, values in tags.items()
-        }
+        service.boxes.cloud_scope = {box: (values, streaming[box]) for box, values in tags.items()}
         service.boxes.cloud_limits = limits
         service.boxes.cloud_defaults = defaults
         service.boxes.diagnostics.cloud_enabled = any(

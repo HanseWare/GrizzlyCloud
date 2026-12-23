@@ -37,6 +37,21 @@ class _Profile(_Base):
     overrides: Mapped[dict[str, object]] = mapped_column(JSON)
 
 
+class _Redownload(_Base):
+    """Pending CC3200 transfers survive restarts, but are not restored from snapshots."""
+
+    __tablename__ = "box_redownloads"
+
+    box: Mapped[str] = mapped_column(primary_key=True)
+    ruid: Mapped[str] = mapped_column(primary_key=True)
+    media_id: Mapped[str | None]
+    generation: Mapped[str]
+
+
+def in_tag_scope(ruid: str, permitted: set[str], all_tags: bool) -> bool:
+    return ruid in permitted or (all_tags and ruid.endswith("0304e0"))
+
+
 class _PrivateTag(_Base):
     """Speaker-scoped evidence only. Never persist the authentication header."""
 
@@ -221,7 +236,7 @@ class BoxStore:
         self.history_length = 1000
         self.import_metadata = True
         self.import_artwork = True
-        self.cloud_scope: dict[str, tuple[int, bool]] = {}
+        self.cloud_scope: dict[str, tuple[set[str], bool]] = {}
         self.cloud_defaults: dict[str, dict[str, bool]] = {}
         self.cloud_limits: dict[str, dict[str, bool]] = {}
         self._sync: dict[str, SyncView] = {}
@@ -238,6 +253,20 @@ class BoxStore:
         self._service = service
         async with service._db.begin() as connection:
             await connection.run_sync(_Base.metadata.create_all)
+            # All assignment paths must invalidate old requests atomically, including
+            # Flex changes, media replacement and tag deletion followed by rediscovery.
+            await connection.exec_driver_sql(
+                """CREATE TRIGGER IF NOT EXISTS redownload_tag_changed
+                AFTER UPDATE OF media_id ON tags WHEN OLD.media_id IS NOT NEW.media_id BEGIN
+                    DELETE FROM box_redownloads WHERE ruid = OLD.ruid;
+                END"""
+            )
+            await connection.exec_driver_sql(
+                """CREATE TRIGGER IF NOT EXISTS redownload_tag_deleted
+                AFTER DELETE ON tags BEGIN
+                    DELETE FROM box_redownloads WHERE ruid = OLD.ruid;
+                END"""
+            )
         async with service._sessions() as session:
             self.private_tags.clear()
             for item in await session.scalars(select(_PrivateTag)):
@@ -324,10 +353,10 @@ class BoxStore:
         chosen = self.cloud_defaults.get(box, {}) | (
             self._changes.get(box, ProfileChange()).cloud or {}
         )
-        count, stream = self.cloud_scope.get(box, (0, False))
+        permitted, stream = self.cloud_scope.get(box, (set(), False))
         return CloudView(
             configured=box in self.cloud_limits,
-            explicit_count=count,
+            explicit_count=len(permitted),
             private_count=len(self.private_tags.get(box, ())),
             stream_content=stream,
             limits=limits,

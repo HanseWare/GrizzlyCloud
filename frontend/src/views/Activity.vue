@@ -120,6 +120,9 @@ watch(
               'tag.valid',
               'content.requested',
               'content.missing',
+              'redownload.queued',
+              'redownload.cancelled',
+              'redownload.sent',
               'media.added',
               'job.failed',
             ]"
