@@ -37,10 +37,24 @@ def generate(folder: Path) -> None:
             check=True,
         )
 
+    # An audiobook with two chapters.
+    info = ";FFMETADATA1\n"
+    for start, title in [(0, "One"), (500, "Two")]:
+        info += f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={start + 500}\ntitle={title}\n"
+    (folder / "chapters.txt").write_text(info, encoding="utf-8")
+    subprocess.run(
+        [
+            *(imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-n"),
+            *("-i", str(folder / "tone.m4a"), "-i", str(folder / "chapters.txt")),
+            *("-map_chapters", "1", "-c:a", "copy", str(folder / "book.m4b")),
+        ],
+        check=True,
+    )
+
 
 def verify(folder: Path) -> None:
     import imageio_ffmpeg  # type: ignore[import-untyped]
-    from grizzlycloud.encode import compile_tracks, encode_path
+    from grizzlycloud.encode import compile_tracks, encode_path, read_chapters
     from grizzlycloud.taf import timing
 
     binary = imageio_ffmpeg.get_ffmpeg_exe()
@@ -58,6 +72,11 @@ def verify(folder: Path) -> None:
             assert 40000 < timing(target).duration < 60000, ext
             tracks.append(target)
             print("Converted", ext)
+        marks = read_chapters(folder / "book.m4b")
+        assert [mark.title for mark in marks] == ["One", "Two"]
+        with (Path(work) / "book.taf").open("w+b") as output:
+            assert encode_path(folder / "book.m4b", output, marks=marks) == ["One", "Two"]
+        print("Kept embedded chapters")
         playlist = Path(work) / "playlist.taf"
         with playlist.open("w+b") as output:
             compile_tracks(tracks, output, b"synthetic playlist")

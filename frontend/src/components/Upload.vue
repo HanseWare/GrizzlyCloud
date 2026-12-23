@@ -25,7 +25,7 @@ async function send(files: File[]) {
   for (const file of files) {
     if (ctrl.signal.aborted) break
     if (
-      !/\.(taf|wav|mp3|m4a|flac|ogg|opus)$/i.test(file.name) ||
+      !/\.(taf|wav|mp3|m4a|m4b|flac|ogg|opus)$/i.test(file.name) ||
       !file.size ||
       file.size > 512 * 1024 * 1024
     ) {
@@ -80,7 +80,7 @@ onMounted(() => {
         type="file"
         multiple
         hidden
-        accept=".taf,.mp3,.flac,.wav,.m4a,.ogg,.opus"
+        accept=".taf,.mp3,.flac,.wav,.m4a,.m4b,.ogg,.opus"
         @change="send(Array.from(input?.files ?? []))"
       />
     </template>

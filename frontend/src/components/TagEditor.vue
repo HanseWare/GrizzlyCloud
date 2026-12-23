@@ -19,7 +19,8 @@ const de = computed(() => locale.value === 'de')
 const live = ref(false)
 const claimed = ref(false)
 const nocloud = ref(false)
-const initialFlags = ref({ live: false, claimed: false, nocloud: false })
+const shuffle = ref(false)
+const initialFlags = ref({ live: false, claimed: false, nocloud: false, shuffle: false })
 const library = useLibrary()
 const catalog = useCatalog()
 const choice = ref<Figure | null>()
@@ -41,9 +42,16 @@ const edited = computed(
     live.value !== !!current.value.live ||
     claimed.value !== !!current.value.claimed ||
     nocloud.value !== !!current.value.nocloud ||
+    shuffle.value !== !!current.value.shuffle ||
     choice.value !== undefined ||
     picture.value !== undefined,
 )
+const pool = computed(() => {
+  const details = library.details[mediaId.value]
+  if (!details || !['playlist', 'audiobook'].includes(details.kind)) return 0
+  const ids = details.chapters.map((chapter) => chapter.media_id)
+  return new Set(ids.filter((id) => id && library.indexed.has(id))).size
+})
 const ruid = computed(() =>
   validHex(value.value)
     ? kind.value === 'uid'
@@ -59,7 +67,13 @@ function select(key: string) {
   live.value = !!tag?.live
   claimed.value = !!tag?.claimed
   nocloud.value = !!tag?.nocloud
-  initialFlags.value = { live: live.value, claimed: claimed.value, nocloud: nocloud.value }
+  shuffle.value = !!tag?.shuffle
+  initialFlags.value = {
+    live: live.value,
+    claimed: claimed.value,
+    nocloud: nocloud.value,
+    shuffle: shuffle.value,
+  }
   value.value = tag?.uid ?? ''
   name.value = tag?.name ?? ''
   mediaId.value = props.media?.id ?? tag?.media_id ?? ''
@@ -84,6 +98,7 @@ async function apply(remove = false) {
         ...(live.value !== initialFlags.value.live ? { live: live.value } : {}),
         ...(nocloud.value !== initialFlags.value.nocloud ? { nocloud: nocloud.value } : {}),
         ...(claimed.value !== initialFlags.value.claimed ? { claimed: claimed.value } : {}),
+        ...(shuffle.value !== initialFlags.value.shuffle ? { shuffle: shuffle.value } : {}),
       })
       saved = true
       selection.value = tag.ruid
@@ -168,6 +183,25 @@ async function apply(remove = false) {
           :next="library.indexed.get(mediaId)"
           :de="de"
         />
+        <div v-if="pool > 1 || shuffle" class="fields">
+          <label class="bc-line"
+            >{{
+              de ? 'Zufall · Einen Titel der Playlist spielen' : 'Random · Play one playlist title'
+            }}<input type="checkbox" v-model="shuffle"
+          /></label>
+          <small v-if="pool > 1">{{
+            de
+              ? `Die Box lädt nach jedem Abgleich einen anderen der ${pool} Titel. Dafür braucht sie WLAN.`
+              : `The speaker downloads another of the ${pool} titles after each sync. This needs Wi-Fi.`
+          }}</small>
+          <p v-else class="alert">
+            {{
+              de
+                ? 'Zufall braucht eine Playlist mit mindestens zwei Titeln, die noch in der Bibliothek liegen.'
+                : 'Random needs a playlist with at least two titles that are still in the library.'
+            }}
+          </p>
+        </div>
         <TagRedownload
           v-if="selection"
           :key="selection"

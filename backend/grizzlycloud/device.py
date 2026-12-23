@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, Response
 from starlette.responses import FileResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import redownload
+from . import random_title, redownload
 from .device_cache import available
 from .device_cloud import Relay, UpstreamError
 from .device_upstream import Upstream
@@ -20,6 +20,7 @@ _RUID = re.compile(r"[0-9a-fA-F]{16}")
 _BD = re.compile(r"BD [0-9a-fA-F]{64}", flags=re.ASCII)
 _DEFAULT_SETTINGS = BoxSettings()
 _MAX_POST = 128 * 1024
+_RANGE_HEADERS = {b"range", b"if-range"}
 
 
 def _authorized(request: Request) -> bool:
@@ -95,8 +96,10 @@ class _AudioFile(FileResponse):
         ruid: str,
         *,
         cache_allowed: Callable[[], Awaitable[bool]] | None = None,
+        whole: bool = False,
     ) -> None:
         self.service = service
+        self.whole = whole
         self.cache_allowed = cache_allowed
         self.cache_route = (
             service.boxes.cache.get(Path(path).name)
@@ -108,6 +111,9 @@ class _AudioFile(FileResponse):
         self.audio_id = str(audio_id)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.whole:
+            headers = [(k, v) for k, v in scope["headers"] if k.lower() not in _RANGE_HEADERS]
+            scope = {**scope, "headers": headers}
         # Count bytes handed to ASGI. Playback requires separate RTNL evidence.
         status = 0
         total = 0
@@ -239,7 +245,12 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
                 and source.fingerprint == getattr(request.state, "device_key", ""),
             )
             data, count = freshness(
-                body, assignments, sync.values, marks, await service.live_tags(), requested
+                body,
+                assignments,
+                sync.values,
+                marks,
+                await service.live_tags() | await service.random_tags(),
+                requested,
             )
         except ValueError:
             return Response(status_code=400)
@@ -310,10 +321,20 @@ def create_device_app(service: Service, settings: BoxSettings = _DEFAULT_SETTING
         if media is None or not media.path.is_file():
             await service.record("content.missing", ruid=key, box=request.state.box_id)
             return Response(status_code=404)
+        resumed = True
+        if discover and key in await service.random_tags():
+            media, resumed = await random_title.pick(
+                service,
+                box,
+                key,
+                media,
+                request.headers.get("range", ""),
+                request.headers.get("if-range", ""),
+            )
         await service.record(
             "content.requested", ruid=key, box=request.state.box_id, detail=media.title
         )
-        return deliver(_AudioFile(str(media.path), media.audio_id, service, key))
+        return deliver(_AudioFile(str(media.path), media.audio_id, service, key, whole=not resumed))
 
     @app.get("/v1/content/{ruid}")
     async def system_slot(request: Request, ruid: str) -> Response:

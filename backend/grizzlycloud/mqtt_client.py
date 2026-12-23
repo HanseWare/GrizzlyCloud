@@ -12,8 +12,20 @@ from typing import TYPE_CHECKING, Any
 import paho.mqtt.client as mqtt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import mqtt_speakers
+
 if TYPE_CHECKING:
     from .service import Event, Service
+
+
+_CLASSES = {
+    "duration": {"device_class": "duration", "unit_of_measurement": "s"},
+    "started_at": {"device_class": "timestamp"},
+}
+
+
+def _is_control(topic: str) -> bool:
+    return topic.startswith(("homeassistant/select/", "homeassistant/switch/"))
 
 
 class Broker(BaseModel):
@@ -27,6 +39,7 @@ class Broker(BaseModel):
     )
     topic: str = Field(default="grizzlycloud", max_length=150, pattern=r"^[\w.-]+(/[\w.-]+)*$")
     discovery: bool = True
+    controls: bool = False
     username: str = Field(default="", max_length=200)
     password: str | None = Field(default=None, max_length=1024, repr=False)
     identification: str = Field(default="", max_length=64, pattern=r"^[a-zA-Z0-9_.-]*$")
@@ -90,7 +103,7 @@ class Publisher:
         self.resume = asyncio.Event()
         self.refresh = asyncio.Event()
         self.birth = False
-        self.sent: dict[str, str] = {}
+        self.sent: dict[str, str | bytes] = {}
         self.replacement: Broker | None = None
 
     async def run(self, queue: "asyncio.Queue[Event]") -> None:
@@ -129,6 +142,13 @@ class Publisher:
         cfg = self.cfg
         loop = asyncio.get_running_loop()
         signals: asyncio.Queue[str] = asyncio.Queue()
+        commands: asyncio.Queue[tuple[str, str, bytes]] = asyncio.Queue(maxsize=32)
+        prefix = cfg.topic + "/boxes/"
+
+        def queue_command(item: tuple[str, str, bytes]) -> None:
+            with contextlib.suppress(asyncio.QueueFull):
+                commands.put_nowait(item)
+
         client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
             client_id=self.details.client_id,
@@ -148,6 +168,17 @@ class Publisher:
         def received(c: mqtt.Client, _: Any, message: mqtt.MQTTMessage) -> None:
             if message.topic == "homeassistant/status" and message.payload == b"online":
                 loop.call_soon_threadsafe(signals.put_nowait, "birth")
+            elif cfg.controls and message.topic.startswith(prefix):
+                # The broker replays a retained command after every reconnect. Ignore those.
+                parts = message.topic.removeprefix(prefix).split("/")
+                if (
+                    len(parts) == 3
+                    and parts[1] == "set"
+                    and not message.retain
+                    and len(message.payload) <= mqtt_speakers.MAX_COMMAND
+                ):
+                    item = (parts[0], parts[2], bytes(message.payload))
+                    loop.call_soon_threadsafe(queue_command, item)
 
         def subscribed(c: mqtt.Client, _: Any, mid: int, reasons: Any, properties: Any) -> None:
             if any(reason.is_failure for reason in reasons):
@@ -188,6 +219,8 @@ class Publisher:
             self.details.failures = 0
             if cfg.discovery:
                 client.subscribe("homeassistant/status", qos=cfg.state_qos)
+            if cfg.controls:
+                client.subscribe(prefix + "+/set/+", qos=cfg.state_qos)
             if not cfg.retain_will:
                 client.publish(availability, b"", qos=cfg.state_qos, retain=True)
             client.publish(availability, "online", qos=cfg.state_qos, retain=cfg.retain_will)
@@ -196,6 +229,7 @@ class Publisher:
             async with asyncio.TaskGroup() as group:
                 snapshots = group.create_task(self._snapshots(client))
                 events = group.create_task(self._events(client, queue))
+                changes = group.create_task(self._commands(commands))
                 while True:
                     signal = await signals.get()
                     if signal == "birth":
@@ -206,6 +240,7 @@ class Publisher:
                     else:
                         snapshots.cancel()
                         events.cancel()
+                        changes.cancel()
                         return signal
         finally:
             try:
@@ -220,9 +255,14 @@ class Publisher:
         if new:
             for topic in self.sent:
                 discovery = topic.endswith("/config")
-                if (discovery and (not new.discovery or new.hass_id != cfg.hass_id)) or (
-                    not discovery and new.topic != cfg.topic
-                ):
+                if (
+                    discovery
+                    and (
+                        not new.discovery
+                        or new.hass_id != cfg.hass_id
+                        or (cfg.controls and not new.controls and _is_control(topic))
+                    )
+                ) or (not discovery and new.topic != cfg.topic):
                     client.publish(topic, b"", qos=cfg.state_qos, retain=True)
         info = client.publish(
             cfg.topic + "/availability", "offline", qos=cfg.state_qos, retain=cfg.retain_will
@@ -238,6 +278,16 @@ class Publisher:
             )
             if event.box or event.kind.startswith(("box.", "tag.", "media.")):
                 self.refresh.set()
+
+    async def _commands(self, commands: "asyncio.Queue[tuple[str, str, bytes]]") -> None:
+        while True:
+            box, field, payload = await commands.get()
+            try:
+                await mqtt_speakers.command(self.service, box, field, payload)
+            except (LookupError, ValueError):
+                pass  # The speaker was removed or the value is no longer permitted.
+            # Publish the effective value, which resets a rejected choice in Home Assistant.
+            self.refresh.set()
 
     async def _snapshots(self, client: mqtt.Client) -> None:
         cfg = self.cfg
@@ -264,11 +314,11 @@ class Publisher:
                 )
             await asyncio.sleep(0.1)
 
-    async def _messages(self) -> dict[str, str]:
+    async def _messages(self) -> dict[str, str | bytes]:
         cfg = self.cfg
         identity = self.details.discovery_id
         availability = cfg.topic + "/availability"
-        messages: dict[str, str] = {}
+        messages: dict[str, str | bytes] = {}
         if cfg.discovery:
             messages[f"homeassistant/binary_sensor/{identity}/connection/config"] = json.dumps(
                 {
@@ -286,17 +336,45 @@ class Publisher:
             if not re.fullmatch(r"[a-zA-Z0-9_-]+", box.id):
                 continue
             state = f"{cfg.topic}/boxes/{box.id}/state"
-            media = await self.service.resolve(box.ruid) if box.ruid else None
-            values = box.model_dump() | {"title": media.title if media else None}
-            messages[state] = json.dumps(values)
+            details, picture = await mqtt_speakers.content(self.service, box.ruid)
+            messages[state] = json.dumps(box.model_dump() | details)
+            image = f"{cfg.topic}/boxes/{box.id}/image"
+            if picture:
+                messages[image] = picture
             if not cfg.discovery:
                 continue
             uid = f"{identity}_{box.id}"
+            shared = {
+                "device": {
+                    "identifiers": [uid],
+                    "name": box.name or cfg.hass_name + " " + box.id[-6:],
+                    "via_device": identity,
+                },
+                "availability_topic": availability,
+                "qos": cfg.state_qos,
+            }
+            messages[f"homeassistant/image/{uid}/picture/config"] = json.dumps(
+                {
+                    "name": "Picture",
+                    "unique_id": f"{uid}_picture",
+                    "image_topic": image,
+                    "content_type": "image/jpeg",
+                    **shared,
+                }
+            )
+            if cfg.controls:
+                entities = mqtt_speakers.controls(box, state, f"{cfg.topic}/boxes/{box.id}/set")
+                for (component, field), entity in entities.items():
+                    messages[f"homeassistant/{component}/{uid}/{field}/config"] = json.dumps(
+                        entity | shared | {"unique_id": f"{uid}_{field}"}
+                    )
             for field, label in (
                 ("online", "Online"),
                 ("playback", "Playback"),
                 ("title", "Title"),
                 ("volume", "Volume"),
+                ("duration", "Duration"),
+                ("started_at", "Playing since"),
                 ("charging", "Charging"),
             ):
                 domain = "binary_sensor" if field in ("online", "charging") else "sensor"
@@ -310,15 +388,10 @@ class Publisher:
                     {
                         "name": label,
                         "unique_id": f"{uid}_{field}",
-                        "device": {
-                            "identifiers": [uid],
-                            "name": box.name or cfg.hass_name + " " + box.id[-6:],
-                            "via_device": identity,
-                        },
                         "state_topic": state,
-                        "availability_topic": availability,
                         "value_template": "{{ " + expression + " }}",
-                        "qos": cfg.state_qos,
+                        **_CLASSES.get(field, {}),
+                        **shared,
                     }
                 )
         return messages

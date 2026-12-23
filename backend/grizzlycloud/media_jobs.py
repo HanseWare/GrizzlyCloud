@@ -24,13 +24,13 @@ from yarl import URL
 
 from . import encoding_settings
 from . import media_catalog as catalog
-from .encode import compile_tracks, encode_path
+from .encode import compile_tracks, encode_path, read_chapters
 from .media_catalog import Digest, Entry, Record, Title
 from .media_radio import LiveRadio, capture
 from .service import Media, Service
 from .taf import MAX_SIZE, InvalidTaf, timing
 
-FORMATS = {".taf", ".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus"}
+FORMATS = {".taf", ".wav", ".mp3", ".flac", ".m4a", ".m4b", ".ogg", ".opus"}
 MAX_PENDING = 16
 _LOG = logging.getLogger(__name__)
 
@@ -365,7 +365,10 @@ class Jobs:
                             bitrate=work.options.bitrate,
                         )
                     elif source is not None:
-                        await asyncio.to_thread(
+                        marks = (
+                            [] if work.station else await asyncio.to_thread(read_chapters, source)
+                        )
+                        titles = await asyncio.to_thread(
                             encode_path,
                             source,
                             output,
@@ -373,7 +376,10 @@ class Jobs:
                             duration=duration,
                             limit_seconds=work.seconds or None,
                             bitrate=work.options.bitrate,
+                            marks=marks,
                         )
+                        if titles and record:
+                            record.chapters = [Entry(title=title) for title in titles]
         work.check()
         previous = await self.service.media(work.replace_id) if work.replace_id else None
         if work.replace_id and not previous:

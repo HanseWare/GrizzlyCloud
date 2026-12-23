@@ -168,6 +168,7 @@ class BoxProfile(_Settings):
     volume: int | None
     charging: bool | None
     audio_id: int | None
+    started_at: str | None = None
 
 
 class Diagnostics(BaseModel):
@@ -201,6 +202,7 @@ class _Live:
     volume: int | None = None
     charging: bool | None = None
     audio_id: int | None = None
+    started_at: str | None = None
 
     def apply(self, event: Event) -> str | None:
         kind = event.kind
@@ -214,6 +216,7 @@ class _Live:
             self.playback = "starting"
         elif kind == "playback.started":
             self.playback = "playing"
+            self.started_at = datetime.now(UTC).isoformat(timespec="seconds")
         elif kind == "playback.stopped":
             self.playback = "stopped"
         elif kind == "playback.audio_id" and event.detail:
@@ -222,6 +225,8 @@ class _Live:
             self.volume = int(event.detail)
         elif kind in {"charger.on", "charger.off"}:
             self.charging = kind == "charger.on"
+        if self.playback != "playing":
+            self.started_at = None
         return tag if kind.startswith("playback.") else event.ruid
 
 
@@ -255,10 +260,18 @@ class BoxStore:
             await connection.run_sync(_Base.metadata.create_all)
             # All assignment paths must invalidate old requests atomically, including
             # Flex changes, media replacement and tag deletion followed by rediscovery.
+            # Speakers compare audio IDs only. If the new title has the ID of the old one,
+            # ask every known speaker once for a fresh copy instead of playing the old file.
+            await connection.exec_driver_sql("DROP TRIGGER IF EXISTS redownload_tag_changed")
             await connection.exec_driver_sql(
-                """CREATE TRIGGER IF NOT EXISTS redownload_tag_changed
+                """CREATE TRIGGER redownload_tag_changed
                 AFTER UPDATE OF media_id ON tags WHEN OLD.media_id IS NOT NEW.media_id BEGIN
                     DELETE FROM box_redownloads WHERE ruid = OLD.ruid;
+                    INSERT INTO box_redownloads (box, ruid, media_id, generation)
+                    SELECT boxes.id, NEW.ruid, NEW.media_id, lower(hex(randomblob(16)))
+                    FROM boxes, media AS old, media AS new
+                    WHERE old.id = OLD.media_id AND new.id = NEW.media_id
+                    AND old.audio_id = new.audio_id;
                 END"""
             )
             await connection.exec_driver_sql(
@@ -493,6 +506,7 @@ class BoxStore:
                         volume=state.volume,
                         charging=state.charging,
                         audio_id=state.audio_id,
+                        started_at=state.started_at,
                     )
                 )
             return result

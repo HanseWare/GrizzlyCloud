@@ -79,5 +79,6 @@ nav:
       - Verification: verification.md
       - Playback checks: hardware-lab.md
       - Acceptance criteria: acceptance.md
+      - TeddyCloud review: teddycloud-review.md
       - API comparison: parity.md
       - UI and settings: ui-crosswalk.md

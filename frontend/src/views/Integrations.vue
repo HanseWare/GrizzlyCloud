@@ -231,6 +231,10 @@ onUnmounted(() => window.clearInterval(timer))
         <label class="toggle"
           ><input type="checkbox" v-model="state.mqtt.discovery" />Home Assistant Discovery</label
         >
+        <label class="toggle"
+          ><input type="checkbox" v-model="state.mqtt.controls" />{{ tr('controls') }}</label
+        >
+        <small v-if="state.mqtt.controls">{{ tr('controlsHint') }}</small>
         <template v-if="state.mqtt.discovery">
           <div class="paired">
             <label

@@ -9,8 +9,8 @@ The converter accepts local files through the `file` protocol. Network
 support is disabled at build time. The server handles radio connections
 and passes saved audio to the converter.
 
-The supported input extensions are `.wav`, `.mp3`, `.flac`, `.m4a`, `.ogg`
-and `.opus`. The codec inside the file matters. For example, the container
+The supported input extensions are `.wav`, `.mp3`, `.flac`, `.m4a`, `.m4b`,
+`.ogg` and `.opus`. The codec inside the file matters. For example, the container
 supports AAC and ALAC in M4A, and Vorbis and Opus in Ogg. Output is Ogg
 Opus, which the server packages into a TAF.
 
@@ -34,6 +34,7 @@ mode runs inside the image. It checks the converter path and checksums,
 converts PCM WAV, MP3, FLAC, AAC in M4A, Ogg Vorbis and Ogg Opus to TAF,
 then compiles the six tracks into one playlist and checks the durations.
 The test passed on Linux AMD64 and emulated Linux ARM64.
+The check of embedded chapters in M4B was added later and has passed on AMD64.
 
 ## Bitrate and chapter timing
 
@@ -47,6 +48,10 @@ The bundled FFmpeg produces constant-bitrate stereo Opus at 48 kHz with 20 ms fr
 | 128 kbit/s | 11 | 12 |
 
 Changing the bitrate also changes generated audio IDs. The default retains the previous layout and ID calculation. Tests decode generated audio and verify the chapter positions for each profile. Hardware playback of the optional rates requires separate verification. Return to the default if a speaker has trouble with an optional profile.
+
+### Embedded chapters
+
+Uploaded MP3, M4A and M4B files keep their embedded chapters, including the titles. GrizzlyCloud reads 2–99 chapters. A file with fewer or more chapters becomes one chapter. A TAF chapter can only start at a block boundary. It therefore starts up to about 0.3 s early at the default bitrate and 0.5 s early at 64 kbit/s. The audio stays continuous. Chapters that would share a block are merged. Audio that is compiled into a playlist still counts as one chapter per source.
 
 ## Radio limits
 
