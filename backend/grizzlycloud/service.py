@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryFile
-from typing import BinaryIO, cast
+from typing import BinaryIO, Literal, cast
 from uuid import uuid4
 
 from alembic import command
@@ -17,7 +17,7 @@ from sqlalchemy import URL, Connection, ForeignKey, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from .boxes import BoxStore
+from .boxes import BoxStore, is_original
 from .operations import Monitor
 from .taf import stage_taf
 from .uid import UID
@@ -50,6 +50,20 @@ class _Tag(_Base):
     claimed: Mapped[bool] = mapped_column(default=False)
     shuffle: Mapped[bool] = mapped_column(default=False)
     media_id: Mapped[str | None] = mapped_column(ForeignKey("media.id"))
+
+    def set_assignment(self, media_id: str | None, nocloud: bool | None) -> None:
+        """Update source and cloud policy atomically, including on legacy rows."""
+        if is_original(self.ruid):
+            if media_id is not None and media_id != self.media_id and nocloud is not True:
+                raise ValueError("Confirm local playback on an original figure with nocloud=true")
+            if media_id is not None and nocloud is False:
+                raise ValueError("Unlink the local title before enabling original content")
+            # An unlink alone must never expose an old local assignment to the cloud.
+            if self.media_id is not None and nocloud is None:
+                nocloud = True
+        if nocloud is not None:
+            self.nocloud = nocloud
+        self.media_id = media_id
 
 
 class _Box(_Base):
@@ -114,10 +128,23 @@ class Tag(BaseModel):
     name: str
     media_id: str | None
     image: str | None = None
+    source: Literal["local", "original", "unassigned"]
+    original_available: bool = Field(
+        description="A speaker permits original content, before applying this tag's local settings."
+    )
 
     @classmethod
-    def from_record(cls, row: _Tag) -> "Tag":
+    def from_record(cls, row: _Tag, boxes: BoxStore) -> "Tag":
+        eligible = boxes.original_available(row.ruid)
         return cls(
+            source=(
+                "local"
+                if row.media_id
+                else "original"
+                if eligible and not row.nocloud
+                else "unassigned"
+            ),
+            original_available=eligible,
             live=row.live,
             claimed=row.claimed,
             shuffle=row.shuffle,
@@ -387,7 +414,7 @@ class Service:
                 if row.media_id:
                     events.append(_Event(kind="tag.updated", ruid=key))
 
-            for flag in ("live", "nocloud", "claimed", "shuffle"):
+            for flag in ("live", "claimed", "shuffle"):
                 value = getattr(change, flag)
                 if value is not None:
                     setattr(row, flag, value)
@@ -396,10 +423,12 @@ class Service:
             if "media_id" in change.model_fields_set:
                 if change.media_id is not None and not await session.get(_Media, change.media_id):
                     raise LookupError("Unknown media ID")
-                row.media_id = change.media_id
+                row.set_assignment(change.media_id, change.nocloud)
+            elif change.nocloud is not None:
+                row.set_assignment(row.media_id, change.nocloud)
             if change.model_fields_set:
                 events.append(_Event(kind="tag.updated", ruid=key))
-            return Tag.from_record(row)
+            return Tag.from_record(row, self.boxes)
 
     async def add_media(self, source: BinaryIO, title: str, extension: str = ".taf") -> Media:
         if extension in {".mp3", ".wav", ".ogg", ".m4a", ".m4b", ".flac", ".opus"}:
@@ -494,7 +523,7 @@ class Service:
             return State(
                 device=self.device,
                 media=[MediaInfo.model_validate(m, from_attributes=True) for m in media],
-                tags=[Tag.from_record(t) for t in tags],
+                tags=[Tag.from_record(t, self.boxes) for t in tags],
                 boxes=[
                     Box(
                         id=b.id,

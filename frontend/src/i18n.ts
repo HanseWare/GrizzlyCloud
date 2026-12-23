@@ -106,6 +106,15 @@ const de = {
   noTags: 'Noch keine Tags',
   hintTags: 'Lege einen Tag auf die verbundene Box oder gib seine UID ein.',
   unlinked: 'Ohne Zuordnung',
+  localAudio: 'Lokales Audio',
+  originalAudio: 'Original',
+  sourceCounts: '{local} lokal · {original} Original · {missing} ohne Zuordnung',
+  originalHint: 'Mindestens eine Box darf den Originalinhalt über die Cloud abrufen.',
+  overrideOriginal: 'Lokales Audio für diesen Original-Tonie verwenden',
+  overrideHint:
+    'Die Box spielt „{title}“. GrizzlyCloud sperrt für diesen Tonie die Weiterleitung zur Original-Cloud auf allen Boxen. Die Sperre bleibt auch nach dem Entfernen der Zuordnung bestehen.',
+  unblockOriginal:
+    'Entferne die lokale Zuordnung und hebe die Cloud-Sperre auf, um das Original wieder zu nutzen.',
   label: 'Name',
   optional: 'Optional',
   title: 'Audio',
@@ -258,6 +267,15 @@ const en: typeof de = {
   noTags: 'No tags yet',
   hintTags: 'Place a tag on a connected box or enter its UID.',
   unlinked: 'Unassigned',
+  localAudio: 'Local audio',
+  originalAudio: 'Original',
+  sourceCounts: '{local} local · {original} original · {missing} unassigned',
+  originalHint: 'At least one speaker is allowed to request the original content from the cloud.',
+  overrideOriginal: 'Use local audio for this original Tonie',
+  overrideHint:
+    'The speaker will play “{title}”. GrizzlyCloud will block forwarding to the original cloud for this Tonie on every speaker. The block stays in place after removing the assignment.',
+  unblockOriginal:
+    'Remove the local assignment and lift the cloud block to use the original again.',
   label: 'Name',
   optional: 'Optional',
   title: 'Audio',

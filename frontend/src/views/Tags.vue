@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { Plus, GripVertical } from 'lucide-vue-next'
 import { useLibrary, useInterface } from '../store'
 import { matches } from '../format'
+import { tagSource } from '../model'
 import SectionHead from '../components/SectionHead.vue'
 import FilterBar from '../components/FilterBar.vue'
 import QuickAssignment from '../components/QuickAssignment.vue'
@@ -21,6 +22,11 @@ const group = ref('allTags')
 const initial = useRoute().query.q
 const query = ref(typeof initial === 'string' ? initial : '')
 const audio = ref('')
+const counts = computed(() => {
+  const sources = { localAudio: 0, originalAudio: 0, unlinked: 0 }
+  for (const tag of library.state.tags) sources[tagSource(tag)]++
+  return sources
+})
 const tags = computed(() =>
   library.state.tags.filter(
     (tag) =>
@@ -30,15 +36,14 @@ const tags = computed(() =>
         (group.value === 'shuffle' && tag.shuffle) ||
         (group.value === 'claimed' && tag.claimed) ||
         (group.value === 'unclaimed' && !tag.claimed) ||
-        (group.value === 'assigned' && tag.media_id) ||
-        (group.value === 'unlinked' && !tag.media_id) ||
+        group.value === tagSource(tag) ||
         (group.value === 'conflicts' && library.conflicts.has(tag.ruid))) &&
       matches(
         query.value,
         catalog.tagName(tag),
         tag.uid,
         tag.ruid,
-        tag.media_id ? library.indexed.get(tag.media_id)?.title : null,
+        tag.media_id ? library.indexed.get(tag.media_id)?.title : t(tagSource(tag)),
       ),
   ),
 )
@@ -54,8 +59,13 @@ const tracks = computed(() =>
       <h1>{{ t('tags') }}</h1>
       <p>
         {{ library.state.tags.length }} {{ t(library.state.tags.length === 1 ? 'nfc' : 'tags') }} ·
-        {{ library.state.tags.filter((item) => !item.media_id).length }}
-        {{ t('unlinked').toLowerCase() }}
+        {{
+          t('sourceCounts', {
+            local: counts.localAudio,
+            original: counts.originalAudio,
+            missing: counts.unlinked,
+          })
+        }}
       </p>
     </div>
     <Button @click="ui.show({ type: 'tag' })"><Plus />{{ t('tagNew') }}</Button>
@@ -71,7 +81,10 @@ const tracks = computed(() =>
       </div>
       <FilterBar v-if="library.state.tags.length" v-model="query">
         <select :aria-label="t('filter')" v-model="group">
-          <option v-for="type in ['allTags', 'assigned', 'unlinked', 'conflicts']" :value="type">
+          <option
+            v-for="type in ['allTags', 'localAudio', 'originalAudio', 'unlinked', 'conflicts']"
+            :value="type"
+          >
             {{ t(type) }}
           </option>
           <option value="live">Live</option>

@@ -15,6 +15,7 @@ import { useLibrary } from '../store'
 import { size } from '../format'
 import Button from '../components/ui/button/Button.vue'
 import LibraryCheck from '../components/LibraryCheck.vue'
+import ImportArtwork from '../components/ImportArtwork.vue'
 import SectionHead from '../components/SectionHead.vue'
 const { t, locale } = useI18n()
 const conflictDE: Record<string, string> = {
@@ -29,6 +30,8 @@ const conflictDE: Record<string, string> = {
   'figure model skipped': 'Figurenmodell übersprungen',
   'existing figure kept': 'Bestehende Figur beibehalten',
   'existing figure picture kept': 'Bestehendes Figurenbild beibehalten',
+  'local figure picture unavailable': 'Lokales Figurenbild nicht verfügbar',
+  'invalid figure picture skipped': 'Ungültiges Figurenbild übersprungen',
   'existing figure override kept': 'Bestehende Figurenanpassung beibehalten',
   'existing figure link kept': 'Bestehende Figurenverknüpfung beibehalten',
   'figure link target missing from archive': 'Ziel der Figurenverknüpfung fehlt im Archiv',
@@ -187,7 +190,10 @@ async function submit(preview: boolean) {
             ><ArchiveRestore />{{ t('confirmImport') }}</Button
           >
         </template>
-        <Button v-else variant="outline" @click="reset(mode)"><Check />{{ t('finish') }}</Button>
+        <template v-else>
+          <ImportArtwork v-if="mode === 'teddy'" />
+          <Button variant="outline" @click="reset(mode)"><Check />{{ t('finish') }}</Button>
+        </template>
       </fieldset>
     </section>
     <LibraryCheck :key="Number(done)" />

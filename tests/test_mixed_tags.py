@@ -1,5 +1,6 @@
 """Synthetic CC3200 mixed-library policies. Two ASGI transports and no sockets."""
 
+import json
 import os
 import ssl
 import time
@@ -22,7 +23,7 @@ from grizzlycloud.wire import (
 )
 from starlette.types import Message, Receive, Scope, Send
 from test_device_upstream import _taf
-from test_management import sample, started
+from test_management import bundle, sample, started
 
 FIRST, SECOND = "a" * 64, "b" * 64
 ORIGINAL = "15aa33ab450304e0"
@@ -126,7 +127,7 @@ async def test_mixed_local_original_and_high_bit_slix(tmp_path: Path, origin: Or
     async with started(tmp_path) as (service, admin), speaker(service) as box:
         result = await admin.post("/api/media", files={"file": ("own.taf", sample())})
         key = result.json()["id"]
-        await service.assign(LOCAL, TagChange(media_id=key))
+        await service.assign(LOCAL, TagChange(media_id=key, nocloud=True))
         await service.assign(OTHER, TagChange(nocloud=True))
         assert (await box.get(CONTENT + LOCAL)).content == sample()
         for ruid in (SLIX, SIBLING, OTHER):
@@ -155,9 +156,9 @@ async def test_zero_on_local_hit_survives_restart_and_is_scoped(
 ) -> None:
     async with started(tmp_path) as (service, admin), speaker(service) as box:
         key = (await admin.post("/api/media", files={"file": ("own.taf", sample())})).json()["id"]
-        await service.assign(LOCAL, TagChange(media_id=key))
+        await service.assign(LOCAL, TagChange(media_id=key, nocloud=True))
         assert (await box.get(CONTENT + LOCAL, headers=ZERO)).content == sample()
-        await service.assign(LOCAL, TagChange(media_id=None))
+        await service.assign(LOCAL, TagChange(media_id=None, nocloud=False))
         assert (await box.get(CLAIM + ORIGINAL, headers=ZERO)).status_code == 204
         assert not origin.requests
     payload = inventory_payload({LOCAL: 2, ORIGINAL: 3, OTHER: 4, SLIX: 5})
@@ -269,6 +270,135 @@ async def test_cache_delivery_rechecks_after_handoff(
         monkeypatch.setattr(service, "record", disable)
         assert (await box.get(CONTENT + ORIGINAL)).status_code == 404
         assert len(origin.requests) == 1
+
+
+@pytest.mark.parametrize("flex", [False, True])
+async def test_confirm_original_override_and_keep_private_after_unlink(
+    tmp_path: Path, origin: Origin, flex: bool
+) -> None:
+    path = "/api/tags/" + ORIGINAL
+    url = "/api/quick-assignment/flex" if flex else "/api/tags/" + ORIGINAL.upper()
+    payload = inventory_payload({ORIGINAL: 7})
+    async with started(tmp_path) as (service, admin), speaker(service) as box:
+        assert (await box.get(CONTENT + ORIGINAL)).content == origin.audio
+        (tag,) = (await service.state()).tags
+        assert tag.original_available and tag.source == "original"
+        origin.requests.clear()
+        key = (await admin.post("/api/media", files={"file": ("own.taf", sample())})).json()["id"]
+        body = {"media_id": key}
+        if flex:
+            body["ruid"] = ORIGINAL
+        for rejected in (body, {**body, "nocloud": False}):
+            assert (await admin.put(url, json=rejected)).status_code == 422
+            assert (await service.state()).tags[0] == tag
+            assert (await admin.get("/api/quick-assignment")).json()["flex"] is None
+        assert (await admin.put(url, json={**body, "nocloud": True})).status_code == 200
+        assert (await admin.put(path, json={"nocloud": False})).status_code == 422
+        (local,) = (await service.state()).tags
+        assert local.media_id == key and local.source == "local" and local.nocloud
+        assert (await box.get(CONTENT + ORIGINAL)).content == sample()
+        assert (await box.get(CLAIM + ORIGINAL)).status_code == 204
+        assert marked_items((await box.post(SYNC, content=payload)).content) == {ORIGINAL}
+        assert origin.inventory == [{}]
+        assert origin.requests == [("a.invalid", SYNC)]
+        unlinked = (await admin.put(path, json={"media_id": None})).json()
+        assert unlinked["nocloud"] and unlinked["source"] == "unassigned"
+    async with started(tmp_path) as (service, admin), speaker(service) as box:
+        # Even the previously validated cloud cache cannot override a retained block.
+        assert (await box.get(CONTENT + ORIGINAL)).status_code == 404
+        assert (await box.get(CLAIM + ORIGINAL)).status_code == 204
+        assert not marked_items((await box.post(SYNC, content=payload)).content)
+        assert origin.inventory == [{}, {}]
+        assert origin.requests == [("a.invalid", SYNC)] * 2
+        restored = (await admin.put(path, json={"nocloud": False})).json()
+        assert restored["source"] == "original"
+        assert (await box.get(CONTENT + ORIGINAL)).content == origin.audio
+
+
+async def test_next_assignment_keeps_original_and_skips_private_aliases_in_source_info(
+    tmp_path: Path, origin: Origin
+) -> None:
+    async with started(tmp_path) as (service, admin), speaker(service) as box:
+        key = (await admin.post("/api/media", files={"file": ("own.taf", sample())})).json()["id"]
+        assert (await admin.put("/api/quick-assignment/next", json={"media_id": key})).is_success
+        assert (await box.get(CONTENT + ORIGINAL)).content == origin.audio
+        assert (await admin.get("/api/quick-assignment")).json()["next_media"] == key
+        assert (await box.get(CONTENT + SLIX)).content == sample()
+        assert not (await admin.get("/api/quick-assignment")).json()["next_media"]
+        assert not service.boxes.original_available(SLIX)
+        assert not service.boxes.original_available(SIBLING)
+        assert service.boxes.original_available(OTHER)
+        assert (await box.get(CONTENT + OTHER, headers=ZERO)).status_code == 404
+        assert not service.boxes.original_available(OTHER)
+        assert origin.requests == [("a.invalid", CONTENT + ORIGINAL)]
+
+
+async def test_imported_local_original_retains_block_on_unlink(tmp_path: Path) -> None:
+    legacy = bundle(
+        {
+            "library/story.taf": sample(),
+            f"content/{ORIGINAL[:8]}/{ORIGINAL[8:]}.json": (
+                b'{"source":"lib://story.taf","nocloud":false}'
+            ),
+        }
+    )
+    async with started(tmp_path) as (service, admin):
+        reply = await admin.post(
+            "/api/import/teddycloud?preview=false", files={"file": ("test.zip", legacy)}
+        )
+        assert reply.status_code == 200
+        (tag,) = (await service.state()).tags
+        assert tag.media_id and tag.nocloud and tag.source == "local"
+        assert (await service.assign(ORIGINAL, TagChange(media_id=None))).nocloud
+
+
+async def test_original_source_follows_speaker_configuration(
+    tmp_path: Path, origin: Origin
+) -> None:
+    async with started(tmp_path) as (service, admin), speaker(service) as box:
+        assert (await box.get(CONTENT + OTHER)).content == origin.audio
+        profile = "/api/boxes/Box-" + FIRST[:12]
+        # The second source has an explicit allowlist which does not include OTHER.
+        for change, expected in (
+            ({"enabled": False}, False),
+            ({"enabled": True}, True),
+            ({"cloud": {"enabled": False}}, False),
+            ({"cloud": {"enabled": True, "all_tags": False}}, False),
+            ({"cloud": {"all_tags": True}}, True),
+        ):
+            assert (await admin.patch(profile, json=change)).is_success
+            (tag,) = (await admin.get("/api/state")).json()["tags"]
+            assert tag["original_available"] is expected
+            assert tag["source"] == ("original" if expected else "unassigned")
+
+
+@pytest.mark.parametrize("prefix", ["by/audioID", "audioID"])
+async def test_import_keeps_verified_original_cache_as_library_audio_only(
+    tmp_path: Path, origin: Origin, prefix: str
+) -> None:
+    paths = [f"{prefix}/2345.taf", f"{prefix}/2346.taf", "custom/2345.taf"]
+    entries = {"library/" + path: sample() for path in paths}
+    rows = [
+        {"source": "lib://" + paths[0], "claimed": True, "nocloud": False},
+        {"source": "lib://" + paths[0], "claimed": True, "nocloud": True},
+        {"source": "lib://" + paths[0], "claimed": False, "nocloud": False},
+        {"source": "lib://" + paths[0], "claimed": True},
+        {"source": "lib://" + paths[1], "claimed": True, "nocloud": False},
+        {"source": "lib://" + paths[2], "claimed": True, "nocloud": False},
+    ]
+    for n, row in enumerate(rows):
+        entries[f"content/{n:08x}/010304e0.json"] = json.dumps(row).encode()
+    async with started(tmp_path) as (service, admin), speaker(service):
+        reply = await admin.post(
+            "/api/import/teddycloud?preview=false",
+            files={"file": ("test.zip", bundle(entries))},
+        )
+        assert reply.status_code == 200 and reply.json()["media"] == 1
+        state = await service.state()
+        (audio,) = state.media
+        original, *local = state.tags
+        assert original.source == "original" and not original.nocloud and not original.media_id
+        assert len(local) == 5 and all(t.media_id == audio.id and t.nocloud for t in local)
 
 
 @pytest.fixture

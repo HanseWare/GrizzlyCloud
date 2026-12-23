@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useCatalog } from '../catalog'
 import { ref } from 'vue'
-import { Nfc, Plus, Pencil } from 'lucide-vue-next'
+import { Cloud, Nfc, Plus, Pencil } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useLibrary, useInterface } from '../store'
-import { type Tag } from '../model'
+import { tagSource, type Tag } from '../model'
 import Cover from './Cover.vue'
 import Button from './ui/button/Button.vue'
 defineProps<{ items: Tag[]; compact?: boolean }>()
@@ -61,9 +61,19 @@ function link(tag: Tag, drag: DragEvent) {
           t('checkUid')
         }}</small>
       </span>
-      <span v-if="splitModelContent" class="linked truncate" :class="{ accent: tag.media_id }">{{
-        tag.media_id ? library.indexed.get(tag.media_id)?.title : t('unlinked')
-      }}</span>
+      <span
+        v-if="splitModelContent && tagSource(tag) === 'originalAudio'"
+        class="linked inline-flex gap-1 items-center accent"
+        :title="t('originalHint')"
+      >
+        <Cloud :size="15" aria-hidden="true" />{{ t('originalAudio') }}
+      </span>
+      <span
+        v-else-if="splitModelContent"
+        class="linked truncate"
+        :class="{ accent: tag.media_id }"
+        >{{ tag.media_id ? library.indexed.get(tag.media_id)?.title : t('unlinked') }}</span
+      >
       <Pencil :class="{ 'ml-auto': !splitModelContent }" />
     </button>
   </div>

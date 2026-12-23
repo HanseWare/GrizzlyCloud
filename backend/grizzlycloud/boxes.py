@@ -48,8 +48,13 @@ class _Redownload(_Base):
     generation: Mapped[str]
 
 
+def is_original(ruid: str) -> bool:
+    """Recognize the E00403 family in canonical, byte-reversed tag IDs."""
+    return ruid.endswith("0304e0")
+
+
 def in_tag_scope(ruid: str, permitted: set[str], all_tags: bool) -> bool:
-    return ruid in permitted or (all_tags and ruid.endswith("0304e0"))
+    return ruid in permitted or (all_tags and is_original(ruid))
 
 
 class _PrivateTag(_Base):
@@ -381,6 +386,18 @@ class BoxStore:
         if self.allowed(box) and policy["enabled"]:
             return policy
         return dict.fromkeys(KEYS, False)
+
+    def original_available(self, ruid: str) -> bool:
+        """Check speaker policies before applying the tag's local assignment and NoCloud flag."""
+        if not is_original(ruid):
+            return False
+        for box, (permitted, _) in self.cloud_scope.items():
+            if ruid in self.private_tags.get(box, ()):
+                continue
+            policy = self.cloud_policy(box)
+            if policy["content_v2"] and in_tag_scope(ruid, permitted, policy["all_tags"]):
+                return True
+        return False
 
     def pending(self, box: str) -> None:
         self._revisions[box] = self._revisions.get(box, 0) + 1

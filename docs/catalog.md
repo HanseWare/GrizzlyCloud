@@ -30,13 +30,26 @@ Local imports merge into a personal layer. The following synthetic example is su
 ]
 ```
 
-The parser accepts [tonies.custom.json](https://tonies-wiki.revvox.de/docs/tools/teddycloud/tecdoc/tonies-custom-json/) and legacy tonies.json fields. A minimal entry needs a model and a title or series. Audio IDs may be decimal strings or unsigned 32-bit numbers. The optional `hash` array contains 40-character SHA-1 payload checksums in the same order as `audio_id`. The optional `pic` is a direct public HTTPS image URL. Local file references and insecure image URLs are ignored.
+The parser accepts [tonies.custom.json](https://tonies-wiki.revvox.de/docs/tools/teddycloud/tecdoc/tonies-custom-json/) and legacy tonies.json fields. A minimal entry needs a model and a title or series. Audio IDs may be decimal strings or unsigned 32-bit numbers. The optional `hash` array contains 40-character SHA-1 payload checksums in the same order as `audio_id`. For standalone JSON imports, the optional `pic` is a direct public HTTPS image URL. Standalone imports ignore local file references and insecure image URLs.
 
 The V2 form uses articles and variants. A variant can contain `series`, `episode`, `track-desc`, `image`, `language`, `category` and an `ids` array of objects with `audio-id` and optional `hash`. The unnumbered stock placeholder is skipped.
 
 Both formats use the model as the primary identity. When a file lists multiple editions for a model, language and title distinguish them. Track names distinguish editions that also share a title. Reordering the same records preserves their IDs. If a publisher changes these identity fields or splits a formerly unique model, review existing links. Ambiguous duplicate entries are rejected. Imports support UTF-8 JSON up to 32 MiB and 20,000 normalized entries per layer.
 
 A personal record with the same identity takes precedence over a downloaded one. Field edits are kept separately and survive catalog replacement. Uploading new personal JSON replaces matching personal records and leaves unrelated entries intact. Resetting an edit restores the underlying field values. Deleting a personal entry reveals any underlying community record. Personal cover uploads accept a single JPEG, PNG or WebP of up to 8 MiB and 16 megapixels. The resulting JPEG is stored locally without the original image metadata.
+
+## Offline migration of custom figures
+
+The TeddyCloud ZIP importer can migrate a personal catalog with or without the library. Keep these paths under one shared export folder. Include only the files you need.
+
+```text
+config/tonies.custom.json
+data/www/custom_img/boat.png
+```
+
+A `pic` of `/custom_img/boat.png` selects the local picture from this export. The importer also recognizes `www/custom_img/` and `custom_img/` as image folders. It rejects ambiguous archive roots and duplicate sources. A missing, unsupported or remote picture generates a warning. The ZIP importer neither fetches nor saves external picture URLs. It normalizes supported pictures to JPEG before storing them.
+
+Use **Backup** and **TeddyCloud import** to preview the ZIP, then confirm the additions. Existing personal records and pictures win independently. Each new picture counts toward both the picture total and the personal catalog total. A new picture can therefore be added to an existing model without replacing its details. Tag model hints and matching audio IDs connect these records to the library. See [backups and migration](operations.md#backups-and-migration) for size limits and API usage.
 
 ## Identification rules
 

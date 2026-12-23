@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from .boxes import is_original
 from .service import Service, _Event, _Media, _Tag
 
 
@@ -26,6 +27,10 @@ class Choice(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     ruid: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
     media_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class FlexChoice(Choice):
+    nocloud: bool | None = None
 
 
 class View(BaseModel):
@@ -57,6 +62,9 @@ def view(row: Rule | None) -> View:
 
 async def discover(session: AsyncSession, tag: _Tag, service: Service) -> None:
     """Called under the same writer lock as creation of a new device-observed tag."""
+    if is_original(tag.ruid):
+        # A blind assignment cannot confirm the replacement of an original figure.
+        return
     row = await session.get(Rule, 1)
     if row is None or not view(row).next_media:
         return
@@ -76,8 +84,10 @@ def install(app: FastAPI, service: Service) -> None:
             return view(await session.get(Rule, 1))
 
     @router.put("/flex")
-    async def flex(body: Choice) -> View:
-        """Choose a reusable tag, optionally updating its assigned audio atomically."""
+    async def flex(body: FlexChoice) -> View:
+        """Choose a Flex tag. Assigning audio to an original requires nocloud=true."""
+        if body.nocloud is not None and not body.media_id:
+            raise HTTPException(422, "Cloud policy requires a title assignment")
         async with service._transaction() as (session, events):
             row = await session.get(Rule, 1) or Rule(id=1)
             session.add(row)
@@ -89,7 +99,10 @@ def install(app: FastAPI, service: Service) -> None:
                     media = await session.get(_Media, body.media_id)
                     if not media or not service._available(media.id, media.size):
                         raise HTTPException(404, "Unknown title")
-                    tag.media_id = body.media_id
+                    try:
+                        tag.set_assignment(body.media_id, body.nocloud)
+                    except ValueError as exc:
+                        raise HTTPException(422, str(exc)) from exc
                     events.append(_Event(kind="tag.updated", ruid=tag.ruid))
             elif body.media_id:
                 raise HTTPException(422, "Choose a tag first")
@@ -99,7 +112,7 @@ def install(app: FastAPI, service: Service) -> None:
 
     @router.put("/next")
     async def arm(body: Choice) -> View:
-        """Bind the next new tag observed by a speaker within ten minutes."""
+        """Bind the next new non-E00403 tag observed within ten minutes."""
         if body.ruid or "media_id" not in body.model_fields_set:
             raise HTTPException(422, "Specify a title or null to cancel")
         async with service._transaction() as (session, events):

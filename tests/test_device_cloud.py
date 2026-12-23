@@ -215,7 +215,7 @@ async def test_ota_and_reset_require_explicit_double_opt_in(lab: _Lab) -> None:
 @pytest.mark.parametrize("lab", [False, True], indirect=True)
 async def test_filtered_settings_and_local_priority(lab: _Lab) -> None:
     media = await lab.service.add_media(BytesIO(_taf()), "local")
-    await lab.service.assign(LOCAL, TagChange(media_id=media.id))
+    await lab.service.assign(LOCAL, TagChange(media_id=media.id, nocloud=True))
     assert (await lab.box.get("/v2/content/" + LOCAL)).content == _taf()
     assert (await lab.box.get("/v1/claim/" + LOCAL)).status_code == 204
     assert (await lab.box.get("/v2/content/" + ALTERNATIVE)).status_code == 404

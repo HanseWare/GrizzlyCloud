@@ -121,6 +121,7 @@ class Links(BaseModel):
     media: dict[str, Figure]
     explicit_tags: list[str]
     explicit_media: list[str]
+    cached_covers: list[Key] = Field(default_factory=list)
 
 
 def _text(value: object) -> str:
@@ -187,14 +188,15 @@ def _record(model: str, item: dict[str, Any]) -> Record:
     )
 
 
-def parse(data: bytes) -> dict[str, Record]:
+def parse(data: bytes, *, archive_pictures: dict[str, str] | None = None) -> dict[str, Record]:
+    """Resolve local picture references by the same edition keys as the catalog."""
     try:
-        return _decode(data)
+        return _decode(data, archive_pictures)
     except TypeError as error:
         raise ValueError("Invalid catalog field type") from error
 
 
-def _decode(data: bytes) -> dict[str, Record]:
+def _decode(data: bytes, archive_pictures: dict[str, str] | None) -> dict[str, Record]:
     if not 0 < len(data) <= MAX_IMPORT:
         raise ValueError("Catalog size outside allowed range")
     try:
@@ -203,7 +205,10 @@ def _decode(data: bytes) -> dict[str, Record]:
         raise ValueError("Invalid JSON file") from error
     if isinstance(raw, dict):
         raw = raw.get("tonies", raw.get("items"))
+    if archive_pictures is not None and raw == []:
+        return {}
     rows: list[Record] = []
+    references: list[str] = []
     for item in _list(raw):
         if not isinstance(item, dict):
             raise TypeError("Expected catalog objects")
@@ -220,13 +225,17 @@ def _decode(data: bytes) -> dict[str, Record]:
                 raise ValueError("Expected a model and title or series")
             if len(rows) >= MAX_ROWS:
                 raise ValueError("Too many catalog entries")
+            if archive_pictures is not None:
+                # The ZIP importer handles local images separately. Never persist URLs from it.
+                references.append(_text(entry.get("pic") or entry.get("image")))
+                entry = {**entry, "pic": "", "image": ""}
             rows.append(_record(model, entry))
     if not rows:
         raise ValueError("Empty catalog")
     counts = Counter(r.model.casefold() for r in rows)
     editions = Counter((r.model.casefold(), r.language, r.title.casefold()) for r in rows)
     parsed: dict[str, Record] = {}
-    for row in rows:
+    for i, row in enumerate(rows):
         # Distinguish variants independently of their order in the JSON file.
         name = row.model.casefold()
         identity = [name] if counts[name] == 1 else [name, row.language, row.title.casefold()]
@@ -235,6 +244,10 @@ def _decode(data: bytes) -> dict[str, Record]:
         key = digest(json.dumps(identity))[:32]
         if key in parsed and parsed[key] != row:
             raise ValueError("Ambiguous duplicate model and title")
+        if archive_pictures is not None:
+            if key in archive_pictures and archive_pictures[key] != references[i]:
+                raise ValueError("Ambiguous duplicate figure picture")
+            archive_pictures[key] = references[i]
         parsed[key] = row
     return parsed
 

@@ -186,7 +186,7 @@ export const deFeatures = {
   restoreHint:
     'Wähle ein GrizzlyCloud-Backup aus. Prüfe den Inhalt, bevor du fehlende Einträge ergänzt.',
   teddyHint:
-    'Packe nur die Verzeichnisse content/ und library/ in ein ZIP-Archiv. GrizzlyCloud übernimmt Unterordner der Bibliothek. Lass Schlüssel, Zertifikate und persönliche Daten weg.',
+    'Packe content/ und library/ samt Unterordnern in eine ZIP-Datei. Für eigene Figuren ergänze config/tonies.custom.json und data/www/custom_img/. Lass Schlüssel, Zertifikate und weitere Konfigurationsdateien weg.',
   selectArchive: 'ZIP-Datei auswählen oder hier ablegen',
   archiveLimit: 'Max. 4 GiB entpackt · 20.000 Einträge',
   archiveError: 'Prüfe Format, Inhalt und Größe der ZIP-Datei und versuche es erneut.',
@@ -446,7 +446,7 @@ export const enFeatures: typeof deFeatures = {
   restoreHint:
     'Select a GrizzlyCloud backup and review the contents before merging missing entries.',
   teddyHint:
-    'Create a ZIP archive with only content/ and library/. Library subfolders are preserved. Exclude keys, certificates and personal data.',
+    'Zip content/ and library/ with their subfolders. For custom figures include config/tonies.custom.json and data/www/custom_img/. Omit keys, certificates and other configuration files.',
   selectArchive: 'Choose or drop a ZIP file here',
   archiveLimit: 'Up to 4 GiB uncompressed · 20,000 entries',
   archiveError: 'Check the archive format, contents and size and try again.',

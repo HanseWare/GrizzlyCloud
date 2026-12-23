@@ -16,13 +16,15 @@ const failed = ref(new Set<string>())
 const order = ref<string[]>([])
 const picturesOnly = ref(false)
 
+void catalog.refreshLinks()
 const entries = computed(() => {
+  const cached = new Set(catalog.links.cached_covers)
   const tags = figureTags(library.state.tags)
   return tags.map((tag) => {
     const id = tag.media_id || ''
     const figure = catalog.links.tags[tag.ruid] || catalog.links.media[id]
     const media = library.indexed.get(id)
-    const src = picture(tag, figure, library.details[id]?.cover_url)
+    const src = picture(tag, figure, library.details[id]?.cover_url, cached)
     const name = tag.name || label(figure) || media?.title || t('unknownTag')
     return {
       key: tag.ruid,

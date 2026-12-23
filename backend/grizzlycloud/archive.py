@@ -20,7 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 from starlette.background import BackgroundTask
 
-from . import archive_folders, figures, figures_store, media_catalog
+from . import archive_figures, archive_folders, figures, figures_store, media_catalog
+from .boxes import is_original
 from .service import Service, _Event, _Media, _Tag
 from .taf import MAX_SIZE, TafInfo, stage_taf, timing
 from .uid import UID
@@ -248,6 +249,21 @@ def _teddy(stage: _Staged, archive: ZipFile, files: dict[str, ZipInfo]) -> None:
             if not target:
                 stage.warnings.append(f"{key}: source unavailable, no external request made")
             related = target or related
+            # A claimed original can point to its own downloaded audio. Keep the
+            # file in the library without turning its cache into a local override.
+            policy = flags.get(key, {})
+            if (
+                target
+                and is_original(key)
+                and policy.get("claimed") is True
+                and policy.get("nocloud") is False
+                and clean
+                in {
+                    f"lib://by/audioid/{stage.info[target].audio_id}.taf",
+                    f"lib://audioid/{stage.info[target].audio_id}.taf",
+                }
+            ):
+                related = None
         model = fields.get("tonie_model", "").strip()
         if model and len(model) <= 128:
             stage.models[key] = model
@@ -258,7 +274,8 @@ def _teddy(stage: _Staged, archive: ZipFile, files: dict[str, ZipInfo]) -> None:
             name=(fields.get("name") or fields.get("tonie_model") or "")[:120],
             media_id=related,
         )
-    if not manifest.media and not manifest.tags:
+    stage.personal = archive_figures.read_custom(archive, files, stage.warnings, MAX_PERSONAL)
+    if not manifest.media and not manifest.tags and not stage.personal:
         raise ValueError("No matching library content")
 
 
@@ -409,6 +426,9 @@ async def _merge(service: Service, stage: _Staged, preview: bool, placed: list[P
         new_tags = manifest.tags.keys() - existing.keys()
         all_keys = manifest.tags.keys() | existing.keys()
         for key, row in manifest.tags.items():
+            if row.media_id is not None and is_original(key):
+                # Restore local originals with the same protection as a manual assignment.
+                row.nocloud = True
             previous = existing.get(key)
             if previous:
                 report.conflicts.append(f"{key}: existing assignment kept")
@@ -443,7 +463,7 @@ async def _merge(service: Service, stage: _Staged, preview: bool, placed: list[P
         report.images = len(images) + len(covers)
         report.figures = len(stage.models.keys() & new_tags)
         if stage.personal:
-            report.figures += await figures_store.merge_personal(
+            additions, pictures = await figures_store.merge_personal(
                 session,
                 stage.personal,
                 set(manifest.media),
@@ -451,6 +471,8 @@ async def _merge(service: Service, stage: _Staged, preview: bool, placed: list[P
                 report.conflicts,
                 preview=preview,
             )
+            report.figures += additions
+            report.images += pictures
         if preview or not (new_ids or new_tags or report.figures or tree_changed):
             return report
         now = datetime.now(UTC)
@@ -562,5 +584,5 @@ def install(app: FastAPI, service: Service) -> None:
 
     @app.post("/api/import/teddycloud", tags=["Data"])
     async def teddycloud(file: Annotated[UploadFile, File()], preview: bool = True) -> Report:
-        """Import library TAFs, cached TAFs and content sidecars from an offline ZIP."""
+        """Import audio, tag sidecars, custom figures and pictures from an offline ZIP."""
         return await load(file, preview, True)

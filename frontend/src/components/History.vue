@@ -3,11 +3,15 @@ import { useI18n } from 'vue-i18n'
 import { Nfc, Box, Disc3, Activity, AudioLines, Play, CheckCircle2 } from 'lucide-vue-next'
 import { type LiveEvent } from '../model'
 import { useLibrary } from '../store'
+import { useCatalog } from '../catalog'
+import { ref } from 'vue'
 import { date } from '../format'
 import Cover from './Cover.vue'
 defineProps<{ items: LiveEvent[]; compact?: boolean }>()
 const { t, te } = useI18n()
 const library = useLibrary()
+const catalog = useCatalog()
+const failed = ref(new Set<string>())
 function label(event: LiveEvent) {
   const key = 'event.' + event.kind.replaceAll('.', '_')
   return te(key) ? t(key) : event.kind
@@ -24,7 +28,8 @@ function details(event: LiveEvent) {
   return [...new Set(fields)].join(' · ')
 }
 function picture(event: LiveEvent) {
-  return event.ruid ? library.tags.get(event.ruid)?.image : null
+  const url = event.ruid && catalog.tagPicture(library.tags.get(event.ruid))
+  return url && !failed.value.has(url) ? url : undefined
 }
 function icon(kind: string) {
   const key = kind.split('.')[0]
@@ -42,7 +47,14 @@ function icon(kind: string) {
   <ol v-if="items.length">
     <li v-for="event in items" :key="event.id" class="row">
       <Cover v-if="event.media_id && library.indexed.has(event.media_id)" :id="event.media_id" />
-      <img v-else-if="picture(event)" class="tile" loading="lazy" :src="picture(event)!" alt="" />
+      <img
+        v-else-if="picture(event)"
+        class="tile"
+        loading="lazy"
+        :src="picture(event)!"
+        alt=""
+        @error="failed.add(($event.target as HTMLImageElement).getAttribute('src') || '')"
+      />
       <span v-else class="tile"><component :is="icon(event.kind)" /></span>
       <div class="min-w-0">
         <strong>{{ label(event) }}</strong>

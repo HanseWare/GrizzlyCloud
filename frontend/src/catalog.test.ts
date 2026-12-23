@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import { cloudKeys, type CloudOptions, type Profile } from './api'
 import { validField, changedPolicy, needsConfirmation } from './box-policy'
-import { linksChanged, type Figure, label, localCover, parseAudioIds } from './catalog'
+import { type Tag } from './model'
+import {
+  assignedCovers,
+  linksChanged,
+  type Figure,
+  label,
+  localCover,
+  parseAudioIds,
+} from './catalog'
 function fixture() {
   const profile = {
     cloud: {
@@ -38,6 +46,17 @@ describe('Device policy', () => {
   })
 })
 describe('Figure catalog', () => {
+  it('only borrows a linked cover for media when the available images agree', () => {
+    const tags = [
+      { ruid: 'a', media_id: 'm' },
+      { ruid: 'b', media_id: 'm' },
+    ] as Tag[]
+    const a = { cover_url: '/api/catalog/a/cover?v=1' } as Figure
+    const b = { cover_url: '/api/catalog/b/cover?v=2' } as Figure
+    expect(assignedCovers(tags, { a }).get('m')).toBe(a.cover_url)
+    expect(assignedCovers(tags, { a, b: a }).get('m')).toBe(a.cover_url)
+    expect(assignedCovers(tags, { a, b }).has('m')).toBe(false)
+  })
   it('refreshes links after content or RTNL identification, without refreshing on every heartbeat', () => {
     for (const event of [
       'playback.audio_id',

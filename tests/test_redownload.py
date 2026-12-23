@@ -223,7 +223,7 @@ async def test_denials_are_local_and_revoked_requests_can_be_canceled(
         await seed(service, SLIX, OTHER, ORIGINAL, LOCAL, QUIET)
         await service.assign(OTHER, TagChange(nocloud=True))
         missing = await local(admin)
-        await service.assign(LOCAL, TagChange(media_id=missing))
+        await service.assign(LOCAL, TagChange(media_id=missing, nocloud=True))
         (tmp_path / "media" / (missing + ".taf")).unlink()
         assert (await box.get(CONTENT + ORIGINAL, headers=ZERO)).status_code == 404
         assert (await info(admin, ORIGINAL, B))["source"] == "cloud"
@@ -271,7 +271,7 @@ async def test_queued_cloud_request_cannot_replace_a_new_local_assignment(
     async with started(tmp_path) as (service, admin), speaker(service) as box:
         await seed(service, QUIET)
         await change(admin, QUIET)
-        await service.assign(QUIET, TagChange(media_id=await local(admin)))
+        await service.assign(QUIET, TagChange(media_id=await local(admin), nocloud=True))
         assert (await info(admin, QUIET))["source"] == "local"
         assert await sync(box, {QUIET: AUDIO}) == set()
         # A normal stale local audio ID must still be refreshed.
@@ -288,9 +288,9 @@ async def test_unlinking_local_media_does_not_force_an_upstream_download(
         await seed(service, QUIET)
         url = CONTENT + QUIET
         assert (await box.get(url)).content == origin.audio
-        await service.assign(QUIET, TagChange(media_id=await local(admin)))
+        await service.assign(QUIET, TagChange(media_id=await local(admin), nocloud=True))
         await change(admin, QUIET)
-        await service.assign(QUIET, TagChange(media_id=None))
+        await service.assign(QUIET, TagChange(media_id=None, nocloud=False))
         assert (await info(admin, QUIET))["source"] == "cloud"
         assert await sync(box, {QUIET: 7}) == set()
         origin.status = 503
@@ -343,8 +343,8 @@ async def test_removal_and_reassignment_do_not_revive_requests(
         await change(admin, QUIET)
         await service.assign(QUIET, TagChange(name="Still the same tag"))
         assert (await info(admin, QUIET))["pending"]
-        await service.assign(QUIET, TagChange(media_id=await local(admin)))
-        await service.assign(QUIET, TagChange(media_id=None))
+        await service.assign(QUIET, TagChange(media_id=await local(admin), nocloud=True))
+        await service.assign(QUIET, TagChange(media_id=None, nocloud=False))
         assert not (await info(admin, QUIET))["pending"]
         await change(admin, QUIET)
         assert (await admin.delete("/api/tags/" + QUIET)).status_code == 204

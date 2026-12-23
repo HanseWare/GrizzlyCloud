@@ -240,6 +240,33 @@ async def test_optional_periodic_sync(api: AsyncClient, monkeypatch: pytest.Monk
     ] == 0
 
 
+async def test_audio_id_title_uses_catalog_without_rewriting_records(
+    api: AsyncClient, service: Service
+) -> None:
+    uploaded = (await api.post("/api/media", files={"file": ("sample.wav", _wave())})).json()
+    key, audio = uploaded["id"], uploaded["audio_id"]
+    path = "/api/media/" + key
+    assert (await api.patch(path, json={"title": str(audio)})).status_code == 200
+
+    async def visible() -> str:
+        return str((await api.get("/api/state")).json()["media"][0]["title"])
+
+    assert await visible() == str(audio)
+    data = _v1()
+    for entry in data:
+        entry.update(audio_id=[audio])
+    await _import(api, data)
+    assert await visible() == str(audio)  # Two equally plausible matches.
+    data[1].update(audio_id=[])
+    await _import(api, data)
+    assert await visible() == "Über den See (Bücher)"
+    stored = await service.media(key)
+    assert stored and stored.title == str(audio)
+    for title in ("My title", str(audio + 1)):
+        assert (await api.patch(path, json={"title": title})).status_code == 200
+        assert await visible() == title
+
+
 async def test_manual_links_and_hash_matching(api: AsyncClient, service: Service) -> None:
     media = (await api.post("/api/media", files={"file": ("sample.wav", _wave())})).json()
     key = media["id"]
@@ -338,7 +365,15 @@ async def test_manual_cover_and_lazy_offline_cache(
     cover_url = (await api.get(url)).json()["cover_url"]
     assert cover_url.startswith(API + "/") and PIC not in cover_url
     assert not urls
+    offline = cover_url + "&local_only=true"
+    await api.put("/api/tags/" + TAG, json={})
+    await api.put(API + "/tags/" + TAG, json={"figure_id": entry["id"]})
+    assert (await api.get(offline)).status_code == 404
+    assert (await api.get(API + "/links")).json()["cached_covers"] == []
+    assert not urls
     replies = await asyncio.gather(*(api.get(cover_url) for _ in range(5)))
+    assert (await api.get(offline)).content == b"local representation"
+    assert (await api.get(API + "/links")).json()["cached_covers"] == [entry["id"]]
     assert all(r.content == b"local representation" for r in replies)
     assert urls == [PIC]
     await api.put(API + "/settings", json={"online_covers": False})

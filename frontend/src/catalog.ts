@@ -36,6 +36,7 @@ export type Links = {
   media: Record<string, Figure>
   explicit_tags: string[]
   explicit_media: string[]
+  cached_covers?: string[]
 }
 export type Target = 'tags' | 'media'
 
@@ -53,6 +54,21 @@ export function label(figure?: Figure) {
   return (
     figure?.title || [figure?.series, figure?.episodes].filter(Boolean).join(' · ') || figure?.model
   )
+}
+
+export function assignedCovers(tags: Tag[], figures: Record<string, Figure>) {
+  const result = new Map<string, string>()
+  const ambiguous = new Set<string>()
+  for (const tag of tags) {
+    const id = tag.media_id
+    const cover = localCover(figures[tag.ruid])
+    if (!id || !cover || ambiguous.has(id)) continue
+    if (result.has(id) && result.get(id) !== cover) {
+      result.delete(id)
+      ambiguous.add(id)
+    } else result.set(id, cover)
+  }
+  return result
 }
 
 export function linksChanged(kind: string) {

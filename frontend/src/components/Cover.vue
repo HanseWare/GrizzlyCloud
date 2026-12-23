@@ -7,7 +7,12 @@ const props = defineProps<{ id: string }>()
 const library = useLibrary()
 const catalog = useCatalog()
 const info = computed(() => library.details[props.id])
-const src = computed(() => info.value?.cover_url || localCover(catalog.links.media[props.id]))
+const src = computed(() => {
+  const direct = info.value?.cover_url || localCover(catalog.links.media[props.id])
+  if (direct) return direct
+  // Different figures can share one file. Only borrow an unambiguous cover.
+  return library.assignedArtwork.get(props.id)
+})
 const hue = computed(
   () => 180 + Array.from(props.id).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 65, 0),
 )

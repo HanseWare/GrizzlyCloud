@@ -6,6 +6,9 @@ import {
   boxContext,
   formatTime,
   type LiveEvent,
+  tagSource,
+  needsOverride,
+  type Tag,
 } from './model'
 describe('NFC tags', () => {
   it.each([
@@ -24,6 +27,33 @@ describe('NFC tags', () => {
     },
   )
 })
+describe('NFC audio sources', () => {
+  const tag: Tag = {
+    uid: 'E004030001020304',
+    ruid: '04030201000304e0',
+    name: '',
+    media_id: null,
+    source: 'original',
+  }
+  it('uses the policy-aware source, not a prefix or the presence of a cover', () => {
+    expect(tagSource(tag)).toBe('originalAudio')
+    expect(tagSource({ ...tag, source: 'unassigned', image: '/cover' })).toBe('unlinked')
+    expect(tagSource({ ...tag, source: undefined })).toBe('unlinked')
+    expect(tagSource({ ...tag, nocloud: true })).toBe('unlinked')
+    expect(tagSource({ ...tag, media_id: 'a' })).toBe('localAudio')
+  })
+  it('protects new assignments to originals but leaves metadata edits and removal available', () => {
+    const linked = { ...tag, media_id: 'a', nocloud: true }
+    expect(needsOverride(tag.ruid, 'a', tag)).toBe(true)
+    expect(needsOverride(tag.ruid.toUpperCase(), 'a')).toBe(true)
+    expect(needsOverride(tag.ruid, 'a', linked)).toBe(false)
+    expect(needsOverride(tag.ruid, 'b', linked)).toBe(true)
+    expect(needsOverride(tag.ruid, '', linked)).toBe(false)
+    expect(needsOverride('04030201000104e0', 'a')).toBe(false)
+    expect(needsOverride('0304e0', 'a')).toBe(false)
+  })
+})
+
 describe('Playback', () => {
   const device = { id: 'a', last_seen: '', online: true }
   const tag = { uid: '0123456789ABCDEF', ruid: 'efcdab8967452301', name: '', media_id: null }

@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import CollectionGallery from '../components/CollectionGallery.vue'
 import { api, type Diagnostics } from '../api'
 import { useLibrary } from '../store'
+import { tagSource } from '../model'
 import { useCatalog } from '../catalog'
 import { cloudLabel, useOperations } from '../operations'
 import StatsPanel from '../components/StatsPanel.vue'
@@ -62,9 +63,7 @@ const charts = computed(() => [
   ),
   chart(
     de.value ? 'Zuordnungen' : 'Assignments',
-    library.state.tags.map((tag) =>
-      tag.media_id ? (de.value ? 'Mit Audio' : 'Linked') : de.value ? 'Ohne Audio' : 'Unassigned',
-    ),
+    library.state.tags.map((tag) => t(tagSource(tag))),
   ),
   chart(
     de.value ? 'Figurensprachen' : 'Figure languages',

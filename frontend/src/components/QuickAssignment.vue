@@ -5,11 +5,13 @@ import { Zap } from 'lucide-vue-next'
 import { useLibrary } from '../store'
 import { api } from '../api'
 import { date } from '../format'
+import { isOriginalTag, needsOverride, tagSource } from '../model'
+import OriginalOverride from './OriginalOverride.vue'
 import AudioIdWarning from './AudioIdWarning.vue'
 import Button from './ui/button/Button.vue'
 type Rules = { flex: string | null; next_media: string | null; until: string | null }
 const library = useLibrary()
-const { locale } = useI18n()
+const { t, locale } = useI18n()
 const l = (de: string, en: string) => (locale.value === 'de' ? de : en)
 const state = ref<Rules>()
 const tag = ref('')
@@ -19,6 +21,12 @@ const failed = ref(false)
 const saved = ref(false)
 const actual = computed(() => library.tags.get(state.value?.flex || ''))
 const title = computed(() => library.indexed.get(actual.value?.media_id || ''))
+const confirmed = ref(false)
+const target = computed(() => library.tags.get(tag.value))
+const replacing = computed(() => needsOverride(tag.value, media.value, target.value))
+watch([tag, media, () => target.value?.media_id], () => (confirmed.value = false), {
+  flush: 'sync',
+})
 let timer: number | undefined
 let version = 0
 function accept(data: Rules) {
@@ -59,6 +67,7 @@ watch(
 onUnmounted(() => window.clearTimeout(timer))
 async function send(mode: 'flex' | 'next', clear = false) {
   if (busy.value) return
+  if (mode === 'flex' && !clear && replacing.value && !confirmed.value) return
   busy.value = true
   failed.value = false
   saved.value = false
@@ -66,7 +75,11 @@ async function send(mode: 'flex' | 'next', clear = false) {
   try {
     const body =
       mode === 'flex'
-        ? { ruid: clear ? null : tag.value, media_id: clear ? null : media.value || null }
+        ? {
+            ruid: clear ? null : tag.value,
+            media_id: clear ? null : media.value || null,
+            ...(!clear && media.value && isOriginalTag(tag.value) ? { nocloud: true } : {}),
+          }
         : { media_id: clear ? null : media.value }
     accept(await api<Rules>('/quick-assignment/' + mode, 'PUT', body))
     saved.value = true
@@ -109,7 +122,9 @@ async function send(mode: 'flex' | 'next', clear = false) {
               )
             }}
           </p>
-          <small v-if="actual">{{ actual.name || actual.uid }} · {{ title?.title || '–' }}</small>
+          <small v-if="actual"
+            >{{ actual.name || actual.uid }} · {{ title?.title || t(tagSource(actual)) }}</small
+          >
           <label
             >{{ l('Flex-Tag auswählen', 'Select Flex tag') }}
             <select v-model="tag" @change="saved = false">
@@ -119,6 +134,11 @@ async function send(mode: 'flex' | 'next', clear = false) {
               </option>
             </select>
           </label>
+          <OriginalOverride
+            v-if="replacing"
+            v-model="confirmed"
+            :title="library.indexed.get(media)?.title || ''"
+          />
           <AudioIdWarning
             :previous="library.indexed.get(library.tags.get(tag)?.media_id || '')"
             :next="library.indexed.get(media)"
@@ -126,7 +146,13 @@ async function send(mode: 'flex' | 'next', clear = false) {
           />
           <div class="inline-actions">
             <Button
-              :disabled="busy || !state || !tag || (!media && state.flex === tag)"
+              :disabled="
+                busy ||
+                !state ||
+                !tag ||
+                (!media && state.flex === tag) ||
+                (replacing && !confirmed)
+              "
               @click="send('flex')"
               >{{ l('Flex-Tag setzen', 'Set Flex tag') }}</Button
             >
@@ -140,8 +166,8 @@ async function send(mode: 'flex' | 'next', clear = false) {
           <p>
             {{
               l(
-                'Die erste Box, die innerhalb von zehn Minuten einen bisher unbekannten Tag meldet, verknüpft ihn einmalig mit dem gewählten Titel.',
-                'The first speaker to report an unknown tag within ten minutes links it to your selected title once.',
+                'Die erste Box, die innerhalb von zehn Minuten einen neuen Tag meldet, verknüpft ihn mit dem gewählten Titel. Original-Tonies werden übersprungen.',
+                'The first speaker to report a new tag within ten minutes links it to your selected title. Original Tonies are skipped.',
               )
             }}
           </p>

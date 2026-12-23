@@ -168,7 +168,9 @@ def create_app(
 
     @app.get("/api/state")
     async def state() -> State:
-        return await service.state()
+        snapshot = await service.state()
+        await figures.display_titles(service, snapshot.media)
+        return snapshot
 
     @app.post("/api/media", status_code=201)
     async def upload(
@@ -189,7 +191,11 @@ def create_app(
 
     @app.put("/api/tags/{ruid}")
     async def assign(ruid: str, change: TagChange) -> Tag:
-        """Create or edit a tag. Omit media_id to preserve it, send null to unlink."""
+        """Create or edit a tag. Omit media_id to preserve it, send null to unlink.
+
+        Assigning new local audio to an E00403 figure requires nocloud=true.
+        Unlinking retains the cloud block until nocloud=false is explicitly requested.
+        """
         try:
             return await service.assign(ruid, change)
         except ValueError as error:

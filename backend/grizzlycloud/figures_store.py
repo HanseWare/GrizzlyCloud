@@ -186,6 +186,24 @@ def _match(
     return matched, evidence
 
 
+async def audio_titles(
+    service: Service, index: Index, candidates: list[tuple[str, int]]
+) -> dict[str, str]:
+    """Resolve decimal file stems only for unambiguous audio matches."""
+    async with service._db.connect() as conn:
+        manual = set(await conn.scalars(select(links.c.key).where(links.c.kind == "media")))
+    eligible = [(key, audio) for key, audio in candidates if key not in manual]
+    matches, _ = await asyncio.to_thread(_match, index, service.data_dir / "media", eligible)
+    titles = {}
+    for key, figure in matches.items():
+        episode = figure.episodes.strip()
+        series = figure.series.strip()
+        if episode and series and series.casefold() not in episode.casefold():
+            episode = f"{episode} ({series})"
+        titles[key] = (episode or figure.title)[:180]
+    return titles
+
+
 async def assignments(service: Service, index: Index) -> Links:
     async with service._db.connect() as conn:
         media = [
@@ -194,6 +212,7 @@ async def assignments(service: Service, index: Index) -> Links:
         tags = {ruid: key for ruid, key in await conn.execute(select(_Tag.ruid, _Tag.media_id))}
         manual = (await conn.execute(select(links))).all()
         recent = (await conn.execute(select(observations))).all()
+        cached = set(await conn.scalars(select(cache.c.id)))
     auto, evidence = await asyncio.to_thread(_match, index, service.data_dir / "media", media)
     observed_audio = {ruid: (audio, sha) for ruid, audio, sha in recent}
     result = Links(media=auto, tags={}, explicit_media=[], explicit_tags=[])
@@ -228,6 +247,16 @@ async def assignments(service: Service, index: Index) -> Links:
             entry = index.match(audio, sha)
             if entry:
                 result.tags[ruid] = entry
+    # Cache entries change independently of the catalog revision. Do not fetch
+    # a picture just to populate the offline gallery.
+    result.cached_covers = sorted(
+        {
+            figure.id
+            for group in (result.tags, result.media)
+            for figure in group.values()
+            if figure.cover_url and figure.cover_url.partition("?v=")[2] in cached
+        }
+    )
     return result
 
 
@@ -299,7 +328,8 @@ def validate_personal(personal: dict[str, Any]) -> None:
 async def restore_personal(
     session: AsyncSession, personal: dict[str, Any], media_ids: set[str], ruids: set[str]
 ) -> bool:
-    return bool(await merge_personal(session, personal, media_ids, ruids, [], preview=False))
+    added, _ = await merge_personal(session, personal, media_ids, ruids, [], preview=False)
+    return bool(added)
 
 
 async def merge_personal(
@@ -310,10 +340,11 @@ async def merge_personal(
     conflicts: list[str],
     *,
     preview: bool,
-) -> int:
-    """Use the same primary-key decisions for ZIP preview and transactional restore."""
+) -> tuple[int, int]:
+    """Count additions and their picture subset identically for preview and restore."""
     data = await asyncio.to_thread(_personal, personal)
     added = 0
+    pictures = 0
     batches: list[tuple[Table, str, list[dict[str, Any]]]] = [
         (
             items,
@@ -370,8 +401,12 @@ async def merge_personal(
             known.add(identity)
             pending.append(record)
         added += len(pending)
+        if table is items and len(known) > MAX_ROWS:
+            raise ValueError("Too many personal entries")
+        if table is images:
+            pictures = len(pending)
         if pending and not preview:
             await session.execute(insert(table), pending)
     if added and not preview:
         await bump(session)
-    return added
+    return added, pictures

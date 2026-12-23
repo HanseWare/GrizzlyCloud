@@ -84,7 +84,7 @@ async def _update_image(service: Service, ruid: str, data: bytes | None) -> Tag:
         if data:
             await asyncio.to_thread(_write_image, service._art / f"{tag.image_id}.jpg", data)
         events.append(_Event(kind="tag.image", ruid=key))
-        result = Tag.from_record(tag)
+        result = Tag.from_record(tag, service.boxes)
     if old != tag.image_id:
         await _discard_orphan(service, old)
     return result

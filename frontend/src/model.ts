@@ -16,6 +16,23 @@ export type Tag = {
   name: string
   media_id: string | null
   image?: string | null
+  source?: 'local' | 'original' | 'unassigned'
+  original_available?: boolean
+}
+
+export function tagSource(tag: Tag) {
+  if (tag.media_id) return 'localAudio'
+  return tag.source === 'original' && !tag.nocloud ? 'originalAudio' : 'unlinked'
+}
+
+// The prefix protects even a new or offline figure from accidental replacement.
+// Only the server can determine whether a speaker may request the original.
+export function isOriginalTag(ruid: string) {
+  return /^[a-f0-9]{10}0304e0$/i.test(ruid)
+}
+
+export function needsOverride(ruid: string, media: string, current?: Tag) {
+  return isOriginalTag(ruid) && !!media && media !== current?.media_id
 }
 export type LiveEvent = {
   id: number

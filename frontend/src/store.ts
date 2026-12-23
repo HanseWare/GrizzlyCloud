@@ -1,4 +1,4 @@
-import { useCatalog, linksChanged, type Figure } from './catalog'
+import { useCatalog, assignedCovers, linksChanged, type Figure } from './catalog'
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef } from 'vue'
 import { eventOrder, suspiciousTags, type State, type Tag, type Media } from './model'
@@ -27,6 +27,7 @@ export const useLibrary = defineStore('library', () => {
   const activeCount = computed(() => jobs.value.filter(active).length)
   const indexed = computed(() => new Map(state.value.media.map((item) => [item.id, item])))
   const tags = computed(() => new Map(state.value.tags.map((item) => [item.ruid, item])))
+  const assignedArtwork = computed(() => assignedCovers(state.value.tags, catalog.links.tags))
   const conflicts = computed(() => suspiciousTags([...tags.value.keys()]))
   let stream: EventSource | undefined
   let timer: number | undefined
@@ -157,6 +158,7 @@ export const useLibrary = defineStore('library', () => {
     online,
     loaded,
     indexed,
+    assignedArtwork,
     tags,
     conflicts,
     activeCount,

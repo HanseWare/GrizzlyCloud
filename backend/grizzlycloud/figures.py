@@ -45,7 +45,7 @@ from .figures_store import (
     validate_personal,
 )
 from .media_catalog import MAX_COVER, normalize_image
-from .service import Service, _Media, _Tag
+from .service import MediaInfo, Service, _Media, _Tag
 from .uid import UID
 
 __all__ = [
@@ -153,6 +153,17 @@ async def _index(service: Service) -> Index:
         return rt.snapshot
 
 
+async def display_titles(service: Service, media: list[MediaInfo]) -> None:
+    """Resolve imported audio IDs on response objects, preserving stored titles and backups."""
+    candidates = [(m.id, m.audio_id) for m in media if m.title == str(m.audio_id)]
+    if not candidates:
+        return
+    resolved = await store.audio_titles(service, await _index(service), candidates)
+    for item in media:
+        if item.id in resolved:
+            item.title = resolved[item.id]
+
+
 async def _changed(service: Service) -> None:
     await service.record("catalog.updated")
 
@@ -217,7 +228,7 @@ async def _cover(
             )
         if data:
             return bytes(data)
-    if local_only or not item.pic:
+    if not item.pic:
         raise HTTPException(404, "No cover")
     key = cover_key(item.pic)
     async with rt.locks[int(key[:2], 16) % len(rt.locks)]:
@@ -225,6 +236,10 @@ async def _cover(
             cached = (
                 await conn.execute(select(store.cache).where(store.cache.c.id == key))
             ).first()
+        if local_only:
+            if not cached:
+                raise HTTPException(404, "No cached cover")
+            return bytes(cached.data)
         if cached and time.time() - cached.stamp < CACHE_TTL:
             return bytes(cached.data)
         if (

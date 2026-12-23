@@ -152,6 +152,93 @@ test('cloud original can be queued and canceled even after its profile permissio
   }
 })
 
+test('original playback and local override stay distinct across the list, editor and Flex', async ({
+  page,
+}) => {
+  const box = await login(page)
+  const key = 'f1020304070304e0'
+  const path = api + '/tags/' + key
+  const created = await page.request.post(api + '/media', {
+    multipart: {
+      title: 'Replacement audio',
+      file: { name: 'local.wav', mimeType: 'audio/wav', buffer: tone(725) },
+    },
+  })
+  expect(created.status()).toBe(201)
+  const mediaId: string = (await created.json()).id
+  const profile = api + '/boxes/' + box.id
+  const restorePolicy = box.cloud.policy
+  const scope = { enabled: true, content_v2: true, all_tags: true }
+  expect((await page.request.patch(profile, { data: { cloud: scope } })).ok()).toBeTruthy()
+  const read = async () => {
+    const state: State = await (await page.request.get(api + '/state')).json()
+    return state.tags.find((item) => item.ruid === key)
+  }
+  try {
+    expect((await page.request.put(path, { data: { name: 'Original audio' } })).ok()).toBeTruthy()
+    await page.goto(host + '/#/tags')
+    const row = page.locator('.tag-row').filter({ hasText: key })
+    const filter = page.getByRole('combobox', { name: 'Filter', exact: true })
+    await filter.selectOption('originalAudio')
+    await expect(row.locator('.linked')).toHaveText('Original')
+    await filter.selectOption('unlinked')
+    await expect(row).toHaveCount(0)
+    await filter.selectOption('allTags')
+    await page.locator('.sticky-media .pick').filter({ hasText: 'Replacement audio' }).dragTo(row)
+    const dialog = page.getByRole('dialog')
+    const audio = dialog.getByRole('combobox', { name: 'Audio', exact: true })
+    const confirm = dialog.getByRole('checkbox', { name: /Original-Tonie/ })
+    const save = dialog.getByRole('button', { name: 'Speichern', exact: true })
+    await expect(audio).toHaveValue(mediaId)
+    await expect(save).toBeDisabled()
+    await confirm.check()
+    await audio.selectOption('')
+    await expect(audio.locator('option:checked')).toHaveText('Original')
+    await audio.selectOption(mediaId)
+    await expect(confirm).not.toBeChecked()
+    await expect(save).toBeDisabled()
+    await confirm.check()
+    await save.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(row.locator('.linked')).toHaveText('Replacement audio')
+    expect(await read()).toMatchObject({ source: 'local', media_id: mediaId, nocloud: true })
+
+    await row.click()
+    await audio.selectOption('')
+    await expect(audio.locator('option:checked')).toHaveText('Ohne Zuordnung')
+    await save.click()
+    await expect(row.locator('.linked')).toHaveText('Ohne Zuordnung')
+    expect(await read()).toMatchObject({ media_id: null, nocloud: true })
+    await row.click()
+    await dialog.locator('.tag-policy summary').click()
+    await dialog.getByLabel('Cloud für diesen Tag sperren').uncheck()
+    await save.click()
+    await expect(row.locator('.linked')).toHaveText('Original')
+
+    const quick = page.locator('.quick')
+    await quick.locator('summary').click()
+    await quick.getByLabel('Titel für die Zuordnung').selectOption(mediaId)
+    await quick.getByLabel('Flex-Tag auswählen').selectOption(key)
+    const set = quick.getByRole('button', { name: 'Flex-Tag setzen' })
+    await expect(set).toBeDisabled()
+    await quick.getByRole('checkbox', { name: /Original-Tonie/ }).check()
+    await set.click()
+    await expect(row.locator('.linked')).toHaveText('Replacement audio')
+    expect(await read()).toMatchObject({ source: 'local', media_id: mediaId, nocloud: true })
+  } finally {
+    await page.request.delete(path)
+    await page.request.patch(profile, {
+      data: {
+        cloud: {
+          enabled: restorePolicy.enabled,
+          content_v2: restorePolicy.content_v2,
+          all_tags: restorePolicy.all_tags,
+        },
+      },
+    })
+  }
+})
+
 test('no speakers or a removed tag never offers a download action', async ({ page, request }) => {
   const id = '00009900112233aa'
   const path = '/api/tags/' + id

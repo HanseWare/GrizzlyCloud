@@ -6,11 +6,17 @@ export function figureTags(tags: Tag[]) {
   return tags.filter((tag) => !/^0000000[0-3]000000(?:0[0-9a-f]|1[0-8])$/i.test(tag.ruid))
 }
 
-export function picture(tag: Tag, figure?: Figure, mediaCover?: string | null) {
+export function picture(
+  tag: Tag,
+  figure?: Figure,
+  mediaCover?: string | null,
+  cached?: ReadonlySet<string>,
+) {
   if (tag.image && /^\/api\/tags\/[a-f0-9]{16}\/image(?:\?v=[a-f0-9]+)?$/i.test(tag.image))
     return tag.image
   if (
-    figure?.cover_custom &&
+    figure &&
+    (figure.cover_custom || cached?.has(figure.id)) &&
     figure.cover_url &&
     /^\/api\/catalog\/[a-z0-9_-]+\/cover(?:\?v=[a-f0-9]+)?$/i.test(figure.cover_url)
   )

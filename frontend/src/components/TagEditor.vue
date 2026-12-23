@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useCatalog, type Figure } from '../catalog'
 import FigurePicker from './FigurePicker.vue'
 import { useI18n } from 'vue-i18n'
 import { Nfc, Check } from 'lucide-vue-next'
 import { useInterface, useLibrary } from '../store'
 import { api, multipart } from '../api'
-import { validHex, reverseId, type Tag, type Media } from '../model'
+import { validHex, reverseId, isOriginalTag, needsOverride, type Tag, type Media } from '../model'
+import OriginalOverride from './OriginalOverride.vue'
 import Modal from './Modal.vue'
 import AudioIdWarning from './AudioIdWarning.vue'
 import TagRedownload from './TagRedownload.vue'
@@ -60,6 +61,13 @@ const ruid = computed(() =>
     : '',
 )
 const duplicate = computed(() => !selection.value && library.tags.has(ruid.value))
+const confirmed = ref(false)
+const localOriginal = computed(() => isOriginalTag(ruid.value) && !!mediaId.value)
+const replacing = computed(() => needsOverride(ruid.value, mediaId.value, current.value))
+const originalOption = computed(() => current.value?.original_available && !nocloud.value)
+watch([ruid, mediaId, () => current.value?.media_id], () => (confirmed.value = false), {
+  flush: 'sync',
+})
 function select(key: string) {
   choice.value = props.figure
   selection.value = key
@@ -84,6 +92,7 @@ function select(key: string) {
 select(props.tag?.ruid ?? '')
 async function apply(remove = false) {
   if (!ruid.value || duplicate.value || busy.value) return
+  if (!remove && replacing.value && !confirmed.value) return
   busy.value = true
   error.value = ''
   let saved = false
@@ -96,7 +105,11 @@ async function apply(remove = false) {
         name: name.value.trim(),
         media_id: mediaId.value || null,
         ...(live.value !== initialFlags.value.live ? { live: live.value } : {}),
-        ...(nocloud.value !== initialFlags.value.nocloud ? { nocloud: nocloud.value } : {}),
+        ...(localOriginal.value
+          ? { nocloud: true }
+          : nocloud.value !== initialFlags.value.nocloud
+            ? { nocloud: nocloud.value }
+            : {}),
         ...(claimed.value !== initialFlags.value.claimed ? { claimed: claimed.value } : {}),
         ...(shuffle.value !== initialFlags.value.shuffle ? { shuffle: shuffle.value } : {}),
       })
@@ -172,12 +185,21 @@ async function apply(remove = false) {
         <label
           >{{ t('title')
           }}<select v-model="mediaId">
-            <option value="">{{ t('unlinked') }}</option>
+            <option value="">{{ t(originalOption ? 'originalAudio' : 'unlinked') }}</option>
             <option v-for="item in library.state.media" :key="item.id" :value="item.id">
               {{ item.title }} · {{ item.audio_id }}
             </option>
           </select></label
         >
+        <OriginalOverride
+          v-if="replacing"
+          v-model="confirmed"
+          :title="library.indexed.get(mediaId)?.title || ''"
+        />
+        <small v-else-if="!mediaId && originalOption">{{ t('originalHint') }}</small>
+        <small v-else-if="current?.original_available && (localOriginal || nocloud)">{{
+          t('unblockOriginal')
+        }}</small>
         <AudioIdWarning
           :previous="library.indexed.get(current?.media_id || '')"
           :next="library.indexed.get(mediaId)"
@@ -216,7 +238,10 @@ async function apply(remove = false) {
           <div class="fields mt-3">
             <label class="bc-line"
               >{{ de ? 'Cloud für diesen Tag sperren' : 'Block cloud for this tag'
-              }}<input type="checkbox" v-model="nocloud"
+              }}<input v-if="localOriginal" type="checkbox" checked disabled /><input
+                v-else
+                type="checkbox"
+                v-model="nocloud"
             /></label>
             <small>{{
               de
@@ -249,7 +274,9 @@ async function apply(remove = false) {
         <FigurePicker target="tags" :identifier="selection" v-model="choice" />
         <ImagePicker :src="current?.image" v-model="picture"><Nfc /></ImagePicker>
         <p v-if="error" class="alert" role="alert">{{ t(error) }}</p>
-        <Button type="submit" :disabled="!ruid || duplicate"><Check />{{ t('save') }}</Button>
+        <Button type="submit" :disabled="!ruid || duplicate || (replacing && !confirmed)"
+          ><Check />{{ t('save') }}</Button
+        >
         <DeleteGuard v-if="selection && !media" :hint="t('deleteTag')" @confirm="apply(true)" />
       </fieldset>
     </form>

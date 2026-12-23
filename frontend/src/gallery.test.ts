@@ -19,6 +19,11 @@ test('exclude V1 sound slots and allow only locally stored artwork', () => {
   const figure = { cover_url: '/api/catalog/abc/cover?v=5', cover_custom: true } as Figure
   expect(picture(tag, figure)).toBe('/api/catalog/abc/cover?v=5&local_only=true')
   expect(picture(tag, { ...figure, cover_custom: false })).toBeUndefined()
+  const downloaded = { ...figure, id: 'abc', cover_custom: false }
+  expect(picture(tag, downloaded, null, new Set(['abc']))).toBe(
+    '/api/catalog/abc/cover?v=5&local_only=true',
+  )
+  expect(picture(tag, downloaded, null, new Set(['other']))).toBeUndefined()
   const image = '/api/tags/1234567890abcdef/image?v=1'
   expect(picture({ ...tag, image }, figure)).toBe(image)
   const media = '/api/media/' + 'a'.repeat(64) + '/cover?v=1'
