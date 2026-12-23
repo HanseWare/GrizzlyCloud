@@ -65,7 +65,9 @@ test('encoder, full player, clip editing and standalone playlists use real media
   await modal.locator('.pick').filter({ hasText: 'HarborTest' }).click()
   await modal.locator('.pick').filter({ hasText: 'TrimmedHarbor' }).click()
   await modal.getByRole('button', { name: 'Zusammenstellen' }).click()
-  await expect(modal).toContainText('Fertig')
+  await expect(
+    modal.locator('.row').filter({ hasText: 'Harbor Compilation' }).first(),
+  ).toContainText('Fertig')
   await modal.getByLabel('Schließen').click()
   const compilation = page.locator('.collection-row').filter({ hasText: 'Harbor Compilation' })
   await compilation.locator('summary').click()

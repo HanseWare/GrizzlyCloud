@@ -22,7 +22,9 @@ test('a playlist can play one random title per download', async ({ page }) => {
   await modal.locator('.pick').filter({ hasText: 'RandomOne' }).click()
   await modal.locator('.pick').filter({ hasText: 'RandomTwo' }).click()
   await modal.getByRole('button', { name: 'Zusammenstellen' }).click()
-  await expect(modal).toContainText('Fertig')
+  await expect(modal.locator('.row').filter({ hasText: 'RandomMix' }).first()).toContainText(
+    'Fertig',
+  )
   await modal.getByLabel('Schließen').click()
 
   const state = await (await page.request.get('/api/state')).json()
