@@ -134,7 +134,7 @@ function listen(position: number) {
           </div>
         </details>
         <p v-if="linked.length">
-          {{ t('assigned') }} · {{ linked.map((tag) => tag.name || tag.uid).join(', ') }}
+          {{ t('assigned') }} · {{ linked.map((tag) => catalog.tagName(tag) || tag.uid).join(', ') }}
         </p>
         <div class="flex gap-4 flex-wrap">
           <a class="text-action" :href="'/api' + path + '/download'" download

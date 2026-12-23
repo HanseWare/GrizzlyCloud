@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useCatalog } from '../catalog'
 import { useLibrary, useInterface } from '../store'
 import { Download, Play, Pencil } from 'lucide-vue-next'
 import { api } from '../api'
 import { size, matches } from '../format'
 import CachePanel from '../components/CachePanel.vue'
 const { locale, t } = useI18n()
+const catalog = useCatalog()
 const l = useLibrary(),
   ui = useInterface()
 const de = computed(() => locale.value === 'de')
@@ -47,7 +49,7 @@ const items = computed(() =>
         q.value,
         m.title,
         String(m.audio_id),
-        ...m.tags.flatMap((tag) => [tag.name, tag.ruid, tag.uid]),
+        ...m.tags.flatMap((tag) => [catalog.tagName(tag), tag.name, tag.ruid, tag.uid]),
       ),
     ),
 )
@@ -80,7 +82,7 @@ const items = computed(() =>
               class="accent mr-3"
               @click="ui.show({ type: 'tag', tag })"
             >
-              {{ tag.name || tag.ruid }}
+              {{ catalog.tagName(tag) || tag.ruid }}
             </button>
           </div>
           <div class="bc-fields">

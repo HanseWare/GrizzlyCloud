@@ -4,6 +4,7 @@ import { validField, changedPolicy, needsConfirmation } from './box-policy'
 import { type Tag } from './model'
 import {
   assignedCovers,
+  tagLabel,
   linksChanged,
   type Figure,
   label,
@@ -46,6 +47,16 @@ describe('Device policy', () => {
   })
 })
 describe('Figure catalog', () => {
+  it('displays episodes for imported model placeholders and preserves personal names', () => {
+    const figure = { title: 'The voyage', model: '30001', episodes: 'Homecoming' } as Figure
+    const tag = { name: '30001' } as Tag
+    expect(tagLabel(tag)).toBe('30001')
+    expect(tagLabel(tag, figure)).toBe('Homecoming')
+    expect(tagLabel(tag, { ...figure, episodes: '' })).toBe('The voyage')
+    expect(tagLabel({ ...tag, name: 'My story' }, figure)).toBe('My story')
+    expect(tagLabel({ ...tag, name: '42' }, figure)).toBe('42')
+    expect(tag.name).toBe('30001')
+  })
   it('only borrows a linked cover for media when the available images agree', () => {
     const tags = [
       { ruid: 'a', media_id: 'm' },

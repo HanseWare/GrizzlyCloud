@@ -71,6 +71,14 @@ export function assignedCovers(tags: Tag[], figures: Record<string, Figure>) {
   return result
 }
 
+export function tagLabel(tag: Tag, figure?: Figure) {
+  // A TeddyCloud sidecar without a name uses its model code as a placeholder.
+  // Leave the stored value intact so personal names always win after relinking.
+  const name = tag.name.trim()
+  if (!figure || (name && name.toLowerCase() !== figure.model.toLowerCase())) return name
+  return figure.episodes?.trim() || label(figure) || name
+}
+
 export function linksChanged(kind: string) {
   return kind === 'playback.audio_id' || /^(content|tag|media)\./.test(kind)
 }
@@ -118,7 +126,7 @@ export const useCatalog = defineStore('catalog', () => {
     return (type === 'tags' ? links.value.explicit_tags : links.value.explicit_media).includes(key)
   }
   function tagName(tag: Tag) {
-    return tag.name || label(links.value.tags[tag.ruid])
+    return tagLabel(tag, links.value.tags[tag.ruid])
   }
   function tagPicture(tag?: Tag) {
     return tag?.image || localCover(tag && links.value.tags[tag.ruid])

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, Images, Nfc, Play, Shuffle } from 'lucide-vue-next'
 import { useLibrary, useInterface } from '../store'
-import { label, useCatalog } from '../catalog'
+import { tagLabel, useCatalog } from '../catalog'
 import { figureTags, picture, sampleFigures } from '../gallery'
 import Button from './ui/button/Button.vue'
 
@@ -25,7 +25,7 @@ const entries = computed(() => {
     const figure = catalog.links.tags[tag.ruid] || catalog.links.media[id]
     const media = library.indexed.get(id)
     const src = picture(tag, figure, library.details[id]?.cover_url, cached)
-    const name = tag.name || label(figure) || media?.title || t('unknownTag')
+    const name = tagLabel(tag, figure) || media?.title || t('unknownTag')
     return {
       key: tag.ruid,
       name,

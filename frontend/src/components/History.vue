@@ -22,7 +22,7 @@ function details(event: LiveEvent) {
   const fields = [
     event.title,
     event.detail,
-    tag ? tag.name || tag.uid : event.ruid,
+    tag ? catalog.tagName(tag) || tag.uid : event.ruid,
     box?.name || event.box,
   ].filter(Boolean)
   return [...new Set(fields)].join(' · ')
