@@ -9,12 +9,12 @@ defineProps<{ previous?: Title; next?: Title; de: boolean }>()
   <p
     v-if="previous && next && previous.id !== next.id && previous.audio_id === next.audio_id"
     class="alert"
-    role="alert"
+    role="status"
   >
     {{
       de
-        ? `Beide Titel haben die Audio-ID ${next.audio_id}. Die Box kann den bisherigen Titel aus dem Speicher abspielen. Wähle möglichst einen Titel mit einer anderen Audio-ID.`
-        : `Both titles have audio ID ${next.audio_id}. The speaker may play the previous title from its cache. Choose a title with a different audio ID if possible.`
+        ? `Beide Titel haben die Audio-ID ${next.audio_id}. Nach dem Speichern merkt GrizzlyCloud für jede bekannte Box einen neuen Download vor. Bis zum nächsten Abgleich kann noch der bisherige Titel spielen.`
+        : `Both titles have audio ID ${next.audio_id}. After saving, GrizzlyCloud queues a new download for every known speaker. The previous title may still play until the next sync.`
     }}
   </p>
 </template>

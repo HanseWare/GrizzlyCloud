@@ -48,6 +48,7 @@ class _Tag(_Base):
     live: Mapped[bool] = mapped_column(default=False)
     nocloud: Mapped[bool] = mapped_column(default=False)
     claimed: Mapped[bool] = mapped_column(default=False)
+    shuffle: Mapped[bool] = mapped_column(default=False)
     media_id: Mapped[str | None] = mapped_column(ForeignKey("media.id"))
 
 
@@ -96,6 +97,7 @@ class TagChange(BaseModel):
     live: StrictBool | None = None
     nocloud: StrictBool | None = None
     claimed: StrictBool | None = None
+    shuffle: StrictBool | None = None
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str | None = Field(default=None, max_length=120)
@@ -106,6 +108,7 @@ class Tag(BaseModel):
     live: bool = False
     nocloud: bool = False
     claimed: bool = False
+    shuffle: bool = False
     uid: str
     ruid: str
     name: str
@@ -117,6 +120,7 @@ class Tag(BaseModel):
         return cls(
             live=row.live,
             claimed=row.claimed,
+            shuffle=row.shuffle,
             nocloud=row.nocloud,
             uid=UID.from_ruid(row.ruid).uid,
             ruid=row.ruid,
@@ -186,6 +190,7 @@ class Service:
         self.cache_to_library = False
         self.mark_device_listened = False
         self.playback_marks = PlaybackMarks()
+        self.picks: dict[tuple[str, str], str] = {}
         self.cache_jobs: set[asyncio.Task[None]] = set()
         self._listeners: set[asyncio.Queue[Event]] = set()
 
@@ -365,7 +370,13 @@ class Service:
             row = await session.get(_Tag, key)
             if row is None:
                 row = _Tag(
-                    ruid=key, name="", media_id=None, live=False, nocloud=False, claimed=False
+                    ruid=key,
+                    name="",
+                    media_id=None,
+                    live=False,
+                    nocloud=False,
+                    claimed=False,
+                    shuffle=False,
                 )
                 session.add(row)
                 if observed:
@@ -376,7 +387,7 @@ class Service:
                 if row.media_id:
                     events.append(_Event(kind="tag.updated", ruid=key))
 
-            for flag in ("live", "nocloud", "claimed"):
+            for flag in ("live", "nocloud", "claimed", "shuffle"):
                 value = getattr(change, flag)
                 if value is not None:
                     setattr(row, flag, value)
@@ -391,7 +402,7 @@ class Service:
             return Tag.from_record(row)
 
     async def add_media(self, source: BinaryIO, title: str, extension: str = ".taf") -> Media:
-        if extension in {".mp3", ".wav", ".ogg", ".m4a", ".flac", ".opus"}:
+        if extension in {".mp3", ".wav", ".ogg", ".m4a", ".m4b", ".flac", ".opus"}:
             from .encode import encode_audio
             from .encoding_settings import current
 
@@ -451,6 +462,11 @@ class Service:
         async with self._sessions() as session:
             row = await session.scalar(select(_Media).join(_Tag).where(_Tag.ruid == key))
             return self._media(row) if row and self._available(row.id, row.size) else None
+
+    async def random_tags(self) -> frozenset[str]:
+        """Tags that need a new download on every sync to receive another title."""
+        async with self._sessions() as session:
+            return frozenset(await session.scalars(select(_Tag.ruid).where(_Tag.shuffle)))
 
     async def live_tags(self) -> frozenset[str]:
         async with self._sessions() as session:

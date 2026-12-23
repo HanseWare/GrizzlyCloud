@@ -46,6 +46,7 @@ class _Figure(_Schema):
     nocloud: bool | None = Field(default=None, strict=True)
     live: bool | None = Field(default=None, strict=True)
     claimed: bool | None = Field(default=None, strict=True)
+    shuffle: bool | None = Field(default=None, strict=True)
     name: str = Field(max_length=120, default="")
     media_id: Digest | None = None
     image: Digest | None = None
@@ -352,8 +353,9 @@ async def _build(service: Service, path: Path, folder: Path) -> None:
                 live=tag.live or None,
                 nocloud=tag.nocloud or None,
                 claimed=tag.claimed or None,
+                shuffle=tag.shuffle or None,
             )
-            if tag.live or tag.nocloud or tag.claimed:
+            if tag.live or tag.nocloud or tag.claimed or tag.shuffle:
                 manifest.format = "grizzlycloud-library-v2"
                 manifest.tree = manifest.tree or archive_folders.Tree()
             if tag.image_id:
@@ -414,10 +416,9 @@ async def _merge(service: Service, stage: _Staged, preview: bool, placed: list[P
                     report.conflicts.append(f"{key}: tag picture skipped")
                 if key in stage.models:
                     report.conflicts.append(f"{key}: figure model skipped")
-            if previous and (previous.live, previous.nocloud, previous.claimed) != (
-                bool(row.live),
-                bool(row.nocloud),
-                bool(row.claimed),
+            if previous and any(
+                getattr(previous, flag) != bool(getattr(row, flag))
+                for flag in ("live", "nocloud", "claimed", "shuffle")
             ):
                 report.conflicts.append(f"{key}: existing tag options kept")
             candidate = key[:8] + "ffffffff"
@@ -495,6 +496,7 @@ async def _merge(service: Service, stage: _Staged, preview: bool, placed: list[P
                     live=bool(tag.live),
                     nocloud=bool(tag.nocloud),
                     claimed=bool(tag.claimed),
+                    shuffle=bool(tag.shuffle),
                 )
             )
         for ruid in stage.models.keys() & new_tags:

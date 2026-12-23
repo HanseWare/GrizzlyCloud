@@ -27,6 +27,7 @@ const tags = computed(() =>
       (group.value === 'allTags' ||
         (group.value === 'live' && tag.live) ||
         (group.value === 'nocloud' && tag.nocloud) ||
+        (group.value === 'shuffle' && tag.shuffle) ||
         (group.value === 'claimed' && tag.claimed) ||
         (group.value === 'unclaimed' && !tag.claimed) ||
         (group.value === 'assigned' && tag.media_id) ||
@@ -74,6 +75,7 @@ const tracks = computed(() =>
             {{ t(type) }}
           </option>
           <option value="live">Live</option>
+          <option value="shuffle">{{ locale === 'de' ? 'Zufall' : 'Random' }}</option>
           <option value="nocloud">
             {{ locale === 'de' ? 'Cloud gesperrt' : 'Cloud blocked' }}
           </option>

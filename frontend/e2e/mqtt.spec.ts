@@ -23,6 +23,7 @@ for (const language of ['de', 'en']) {
         username: '',
         password_set: false,
         discovery: true,
+        controls: false,
         identification: '',
         qos: null,
         retain_will: true,

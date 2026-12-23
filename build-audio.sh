@@ -35,7 +35,7 @@ fi
     --disable-ffplay --disable-ffprobe --disable-everything --disable-avdevice \
     --disable-gpl --disable-nonfree --disable-version3 \
     --enable-ffmpeg --enable-protocol=file --enable-libopus --enable-encoder=libopus \
-    --enable-muxer=ogg --enable-demuxer=mp3,flac,mov,ogg,wav \
+    --enable-muxer=ogg,ffmetadata --enable-demuxer=mp3,flac,mov,ogg,wav \
     --enable-parser=aac,aac_latm,flac,mpegaudio,opus,vorbis \
     --enable-decoder=aac,aac_fixed,alac,flac,mp3,mp3float,opus,vorbis,pcm_* \
     --enable-filter=abuffer,abuffersink,anull,aresample,aformat,asetpts,apad,atrim,concat

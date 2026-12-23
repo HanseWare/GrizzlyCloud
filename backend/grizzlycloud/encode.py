@@ -1,6 +1,7 @@
 """Convert a local audio upload to a block-aligned TAF with seekable chapters."""
 
 import hashlib
+import re
 import shutil
 import struct
 import subprocess
@@ -19,10 +20,13 @@ _DEMUXERS = {
     ".mp3": "mp3",
     ".flac": "flac",
     ".m4a": "mov",
+    ".m4b": "mov",
     ".ogg": "ogg",
     ".opus": "ogg",
     ".wav": "wav",
 }
+_VENDOR = b"GrizzlyCloud"
+_MAX_METADATA = 1024 * 1024
 _REVERSE = bytes(int(f"{n:08b}"[::-1], 2) for n in range(256))
 
 
@@ -93,7 +97,7 @@ def _audio_pages(ogg: BinaryIO, serial: int, bitrate: int) -> Iterator[bytes]:
                     yield _page([packet], serial, 0, 0, 2)
                     # Zero-padded comment header. 47 + 465 bytes put the first audio page
                     # at 0x200, as in files known to play on the CC3200.
-                    tags = b"OpusTags" + struct.pack("<I", 9) + b"GrizzlyCloud" + bytes(4)
+                    tags = b"OpusTags" + struct.pack("<I", len(_VENDOR)) + _VENDOR + bytes(4)
                     yield _page([tags.ljust(436, b"\0")], serial, 1, 0)
                 continue
             if len(packet) != bitrate // 400:
@@ -112,6 +116,20 @@ def _audio_pages(ogg: BinaryIO, serial: int, bitrate: int) -> Iterator[bytes]:
                 batch, layout = [], regular
         source_page += 1
     raise InvalidTaf("Missing end of audio")
+
+
+def _count_blocks(ogg: Path, bitrate: int) -> int:
+    """Derive the number of audio blocks from the granule position of the last page."""
+    with ogg.open("rb") as stream:
+        stream.seek(max(0, ogg.stat().st_size - 65536))
+        tail = stream.read()
+    position = tail.rfind(b"OggS\0")
+    if position < 0 or len(tail) < position + 14:
+        raise InvalidTaf("Missing end of audio")
+    samples = int.from_bytes(tail[position + 6 : position + 14], "little")
+    rest = samples - _layout(bitrate, True).frames * 960
+    regular = _layout(bitrate, False).frames * 960
+    return 1 + max(0, rest + regular - 1) // regular
 
 
 Progress = Callable[[int], None]
@@ -216,16 +234,7 @@ def _wrap(
     report(98)
 
 
-def encode_path(
-    source: Path,
-    target: BinaryIO,
-    *,
-    report: Progress = _ignore,
-    duration: float = 0,
-    limit_seconds: int | None = None,
-    bitrate: int = 124400,
-) -> None:
-    _layout(bitrate, True)
+def _input(source: Path) -> list[str]:
     demuxer = _DEMUXERS.get(source.suffix.lower())
     if not demuxer:
         raise InvalidTaf("Unsupported audio type")
@@ -235,7 +244,85 @@ def encode_path(
     args = ["-protocol_whitelist", "file", "-f", demuxer]
     if demuxer == "mov":
         args += ["-enable_drefs", "0", "-use_absolute_path", "0"]
-    args += ["-i", str(source), "-map", "0:a:0"]
+    return [*args, "-i", str(source)]
+
+
+class Mark(NamedTuple):
+    """A chapter of the source file, in milliseconds from its start."""
+
+    start: int
+    title: str
+
+
+def read_chapters(source: Path) -> list[Mark]:
+    """Read embedded MP3 or MP4 chapters. Unusable lists count as no chapters."""
+    command = [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-v", "error", *_input(source)]
+    # Metadata only. The audio itself is neither decoded nor copied.
+    command += ["-map_chapters", "0", "-f", "ffmetadata"]
+    try:
+        # The converter in the container image supports files only, no pipes.
+        with tempfile.TemporaryDirectory(prefix="grizzlycloud-") as work:
+            output = Path(work) / "chapters.txt"
+            subprocess.run(
+                [*command, str(output)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+                check=True,
+            )
+            with output.open("rb") as stream:
+                text = stream.read(_MAX_METADATA + 1)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if len(text) > _MAX_METADATA:
+        return []
+    marks = []
+    for block in text.decode("utf-8", "replace").split("[CHAPTER]\n")[1:]:
+        # A backslash protects line breaks and separators inside a value.
+        lines = re.findall(r"((?:\\.|[^\\\n])*)(?:\n|$)", block, flags=re.DOTALL)
+        fields = dict(line.split("=", 1) for line in lines if "=" in line)
+        try:
+            top, bottom = map(int, fields["TIMEBASE"].split("/"))
+            start = int(fields["START"]) * top * 1000 // bottom
+        except (KeyError, ValueError, ZeroDivisionError):
+            return []
+        title = re.sub(r"\\(.)", r"\1", fields.get("title", ""), flags=re.DOTALL)
+        marks.append(Mark(start, " ".join(title.split())[:180]))
+    return marks if 2 <= len(marks) <= 99 else []
+
+
+def _aligned(marks: list[Mark], bitrate: int, blocks: int) -> list[tuple[int, Mark]]:
+    """Move each chapter to the block that contains its start.
+
+    A block holds about a quarter of a second at the default bitrate, so a chapter
+    can start slightly early. The audio itself stays continuous.
+    """
+    first = _layout(bitrate, True).frames * 960 - 312
+    regular = _layout(bitrate, False).frames * 960
+    result: list[tuple[int, Mark]] = []
+    for mark in sorted(marks, key=lambda item: item.start):
+        sample = mark.start * 48
+        # The beginning of the file always belongs to the first chapter.
+        block = 0 if not result or sample < first else 1 + (sample - first) // regular
+        if block < blocks and (not result or block > result[-1][0]):
+            result.append((block, mark))
+    return result
+
+
+def encode_path(
+    source: Path,
+    target: BinaryIO,
+    *,
+    report: Progress = _ignore,
+    duration: float = 0,
+    limit_seconds: int | None = None,
+    bitrate: int = 124400,
+    marks: list[Mark] | None = None,
+) -> list[str]:
+    """Encode one file and return the titles of its chapters, or none for a single chapter."""
+    _layout(bitrate, True)
+    args = [*_input(source), "-map", "0:a:0"]
     if limit_seconds is not None:
         args += ["-t", str(limit_seconds)]
     with source.open("rb") as stream:
@@ -244,8 +331,17 @@ def encode_path(
         digest.update(str(limit_seconds).encode())
     with tempfile.TemporaryDirectory(prefix="grizzlycloud-") as work:
         ogg = Path(work) / "encoded.ogg"
-        _run(args, ogg, duration, report, bitrate)
-        _wrap(ogg, target, digest.digest(), (0,), report, bitrate)
+        _run([*args, "-map_chapters", "-1"], ogg, duration, report, bitrate)
+        # Every audio page fills one block, except for the last one.
+        found = _aligned(marks or [], bitrate, _count_blocks(ogg, bitrate)) if marks else []
+        if len(found) < 2:
+            _wrap(ogg, target, digest.digest(), (0,), report, bitrate)
+            return []
+        starts = tuple(block for block, _ in found)
+        # The same audio with other chapters is another file, so it needs its own audio ID.
+        digest.update(b"chapters" + ",".join(map(str, starts)).encode())
+        _wrap(ogg, target, digest.digest(), starts, report, bitrate)
+        return [mark.title or f"Chapter {i}" for i, (_, mark) in enumerate(found, start=1)]
 
 
 def encode_audio(source: BinaryIO, target: BinaryIO, extension: str, bitrate: int = 124400) -> None:

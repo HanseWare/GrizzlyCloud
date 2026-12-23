@@ -54,7 +54,7 @@ function add(list?: FileList | null) {
   error.value = ''
   for (const file of Array.from(list)) {
     if (
-      !/\.(mp3|wav|flac|ogg|m4a|opus|taf|pcm|raw)$/i.test(file.name) ||
+      !/\.(mp3|wav|flac|ogg|m4a|m4b|opus|taf|pcm|raw)$/i.test(file.name) ||
       !file.size ||
       file.size > 512 * 1024 ** 2
     )
@@ -129,7 +129,7 @@ onUnmounted(() => controller?.abort())
         hidden
         multiple
         ref="input"
-        accept=".mp3,.wav,.flac,.m4a,.ogg,.opus,.taf,.pcm,.raw"
+        accept=".mp3,.wav,.flac,.m4a,.m4b,.ogg,.opus,.taf,.pcm,.raw"
         @change="add(input?.files)"
       />
       <fieldset v-if="hasRaw" class="fields" :disabled="!!sending">

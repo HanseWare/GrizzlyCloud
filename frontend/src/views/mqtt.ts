@@ -2,6 +2,7 @@ import type { Integrations } from '../api'
 
 export type Settings = Integrations & {
   mqtt: {
+    controls: boolean
     identification: string
     qos: number | null
     retain_will: boolean
@@ -40,7 +41,10 @@ export const mqttMessages = {
     discoveryName: 'Gerätename in Home Assistant',
     discoveryId: 'Installations-ID in Home Assistant',
     discoveryHint:
-      'Eine feste ID pro Installation verwenden. Ein Wechsel erstellt neue Entitäten. Discovery veröffentlicht Verbindungsstatus, Wiedergabe, Titel, Lautstärke und Ladezustand.',
+      'Eine feste ID pro Installation verwenden. Ein Wechsel erstellt neue Entitäten. Discovery veröffentlicht Verbindungsstatus, Wiedergabe, Titel, Bild, Länge, Lautstärke und Ladezustand.',
+    controls: 'Box-Einstellungen über MQTT ändern lassen',
+    controlsHint:
+      'Lautstärkegrenzen, Licht und Bedienung jeder Box erscheinen in Home Assistant. Jeder mit Schreibrecht auf dem Broker kann sie ändern. Die Box übernimmt Änderungen beim nächsten Abgleich.',
     connected: 'Verbunden seit {time}',
     failures: 'Fehlversuche: {count}',
     paused: 'Automatische Verbindungsversuche angehalten.',
@@ -76,7 +80,10 @@ export const mqttMessages = {
     discoveryName: 'Home Assistant device name',
     discoveryId: 'Home Assistant installation ID',
     discoveryHint:
-      'Use a stable ID for each installation. Changing it creates new entities. Discovery publishes connectivity, playback, title, volume and charging status.',
+      'Use a stable ID for each installation. Changing it creates new entities. Discovery publishes connectivity, playback, title, picture, length, volume and charging status.',
+    controls: 'Allow speaker settings to be changed over MQTT',
+    controlsHint:
+      'Volume limits, light and gestures of each speaker appear in Home Assistant. Anyone with write access to the broker can change them. The speaker applies changes on its next sync.',
     connected: 'Connected since {time}',
     failures: 'Failed attempts: {count}',
     paused: 'Automatic reconnection paused.',

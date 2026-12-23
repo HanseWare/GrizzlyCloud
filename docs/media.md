@@ -4,7 +4,7 @@ GrizzlyCloud stores a complete, immutable TAF for each playable item. Its lowerc
 
 ## Import and background work
 
-Submit a multipart form with `file` and an optional `title` to `POST /api/jobs/upload`. The response is a job with HTTP 202. Supported extensions are `.taf`, `.mp3`, `.wav`, `.flac`, `.ogg`, `.opus` and `.m4a`. Both uploaded files and generated TAFs have a 512 MiB limit. A complete upload needs a Content-Length header.
+Submit a multipart form with `file` and an optional `title` to `POST /api/jobs/upload`. The response is a job with HTTP 202. Supported extensions are `.taf`, `.mp3`, `.wav`, `.flac`, `.ogg`, `.opus`, `.m4a` and `.m4b`. [Embedded chapters](encoding.md#embedded-chapters) are preserved. Both uploaded files and generated TAFs have a 512 MiB limit. A complete upload needs a Content-Length header.
 
 For ordinary audio, the worker derives the title from the explicit form value, embedded title or file stem, in that order. TinyTag reads artist, album and embedded art when available. FFmpeg reads a generated local path with a fixed demuxer. MOV external data references are disabled. The original upload is temporary. Keep source files separately for future lossless edits.
 

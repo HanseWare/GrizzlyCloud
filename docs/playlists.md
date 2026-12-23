@@ -13,6 +13,12 @@ GrizzlyCloud treats `lib://` paths as lookup keys. An exact `by/audioID/<decimal
 
 Preview never opens a path from the document or retrieves a network resource. External URLs, absolute paths and unsafe references appear as blocked entries. The original document, cache path, cached audio ID and unknown fields are discarded. URL-like names and common credential or device identifier patterns are suppressed. Check free text for private information before sharing a file.
 
+## Play a random title
+
+Assign a playlist or audiobook to a tag and enable **Random** in the tag editor. GrizzlyCloud then delivers one of its source titles instead of the whole compilation. Every sync asks the speaker for a new download, and each download picks another title than the last one. An interrupted download continues with the same title. The speaker needs Wi-Fi to change the title and may repeat its stored title until the next sync.
+
+At least two source titles must still be in the library. Otherwise the complete playlist plays. The option applies to V2 content requests. V3 and TB2 speakers play the complete playlist. In the API it is the `shuffle` flag of a tag.
+
 ## Export and API
 
 **Export TAP** uses current chapter labels and generates fresh library references. Place the matching TAFs at the indicated paths in the destination library. A unique nonzero audio ID uses the usual audio ID directory. For a collision or zero ID, create the indicated `by/sha256` directory and use the digest filename. The output cache path uses `by/tapID` and the exported `audio_id` is zero so the destination can regenerate its cache. A deleted source prevents reference export. The compiled TAF remains available.

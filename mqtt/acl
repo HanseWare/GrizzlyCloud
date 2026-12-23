@@ -2,12 +2,21 @@ user grizzlycloud
 topic write grizzlycloud/availability
 topic write grizzlycloud/events
 topic write grizzlycloud/boxes/+/state
+topic write grizzlycloud/boxes/+/image
+topic read grizzlycloud/boxes/+/set/+
 topic write homeassistant/binary_sensor/+/+/config
 topic write homeassistant/sensor/+/+/config
+topic write homeassistant/image/+/+/config
+topic write homeassistant/select/+/+/config
+topic write homeassistant/switch/+/+/config
 topic read homeassistant/status
 
 user homeassistant
 topic read grizzlycloud/#
 topic read homeassistant/binary_sensor/+/+/config
 topic read homeassistant/sensor/+/+/config
+topic read homeassistant/image/+/+/config
+topic read homeassistant/select/+/+/config
+topic read homeassistant/switch/+/+/config
+topic write grizzlycloud/boxes/+/set/+
 topic write homeassistant/status

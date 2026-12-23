@@ -10,6 +10,7 @@ export type Tag = {
   live?: boolean
   claimed?: boolean
   nocloud?: boolean
+  shuffle?: boolean
   ruid: string
   uid: string
   name: string
